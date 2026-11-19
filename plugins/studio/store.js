@@ -1,5 +1,5 @@
 /**
- * The studio's works library: one JSON file beside its thumbnails.
+ * The studio's saved state: the works library and the brand kit.
  *
  * A work is a delivered design as the Studio page lists it — a title, the
  * artifact's path, the module it belongs to, an optional theme, and an optional
@@ -7,7 +7,13 @@
  * `studio_library` tool read the same rows, so a work registered in chat appears
  * on the page without a restart and the two surfaces cannot disagree.
  *
- * Three rules keep the file trustworthy:
+ * A brand kit is one saved palette, type pairing and tone that every later
+ * draft can follow. It is saved only when its text/ground pairs pass WCAG AA —
+ * a kit that cannot be read is worse than no kit, because the model would
+ * apply it to every delivery. The gate refuses the save; the page shows the
+ * same maths live so the person fixing the pair sees it before saving.
+ *
+ * Three rules keep the files trustworthy:
  *
  *  - **A row is validated.** An unknown field is an error, never something to
  *    drop: quietly discarding a caller's field hides the mistake until the data
@@ -15,8 +21,9 @@
  *    by hand.
  *  - **Nothing outside `$DSH_HOME/studio` is touched.** The artifact path is
  *    recorded as text and never opened; the store reads and writes only
- *    `library.json` and `thumbs/`. The model cannot use this tool to probe the
- *    filesystem.
+ *    `library.json`, `brand.json` and `thumbs/`. The model cannot use this tool
+ *    to probe the filesystem. The one exception is a brand logo, which is
+ *    checked once at save for being a regular file and then stored as text.
  *  - **Writes are atomic and private.** 0700 for the directory and 0600 for the
  *    file, matching the rest of the profile's local data, and a temp-then-rename
  *    write so a crash cannot truncate the list.
@@ -28,6 +35,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+import { AA_NORMAL, contrastRatio } from './color.js';
 
 /** A store failure with a stable code, so a route or tool can say what went wrong. */
 export class StudioError extends Error {
@@ -41,6 +50,7 @@ export class StudioError extends Error {
 
 /** The file names inside — and only inside — the library directory. */
 const LIBRARY_FILE = 'library.json';
+const BRAND_FILE = 'brand.json';
 const THUMBS_DIR = 'thumbs';
 
 /** Every field a stored work carries; the tool may set the four in `ADD_FIELDS`. */
@@ -54,12 +64,29 @@ const MAX_THEME = 120;
 const MAX_THUMB = 160;
 const MAX_WORKS = 500;
 
+/**
+ * The brand kit's shape. Every field is named, so a caller that sends
+ * `palette` is told so rather than silently losing it.
+ */
+const BRAND_FIELDS = ['name', 'colors', 'fonts', 'tone', 'logo'];
+const COLOR_FIELDS = ['role', 'hex'];
+const FONT_FIELDS = ['heading', 'body'];
+const ROLES = ['primary', 'accent', 'text', 'ground'];
+const MAX_BRAND_NAME = 80;
+const MIN_COLORS = 2;
+const MAX_COLORS = 8;
+const MAX_FONT = 60;
+const MAX_TONE = 400;
+const MAX_LOGO = 4096;
+
 /** Ids are stable and readable: WORK-1, WORK-2, … */
 const WORK_ID = /^WORK-[1-9]\d*$/;
 /** A module is a lowercase token, so the page can render it without a lookup table. */
 const MODULE_TOKEN = /^[a-z][a-z0-9-]*$/;
 /** A thumbnail is a bare file name in `thumbs/`, never a path. */
 const THUMB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** A brand colour is exactly six hex digits; the page's colour input produces this form. */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 function now() {
   return new Date().toISOString();
@@ -156,6 +183,189 @@ function cleanId(value) {
   return value.trim();
 }
 
+/* ── the brand kit ───────────────────────────────────────────────────────── */
+
+/** `~/` and relative paths expand once, at save, so the stored logo names one file. */
+function expandPath(text) {
+  if (text === '~') return os.homedir();
+  if (text.startsWith('~/')) return path.join(os.homedir(), text.slice(2));
+  return path.isAbsolute(text) ? text : path.resolve(process.cwd(), text);
+}
+
+function cleanRole(value, where) {
+  const role = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!ROLES.includes(role)) {
+    throw new StudioError(
+      `${where} role must be one of ${ROLES.join(', ')}, not "${String(value)}"`,
+      'invalid_role',
+    );
+  }
+  return role;
+}
+
+/** A colour the page can feed to `<input type="color">` and the contrast maths can read. */
+function cleanHex(value, where) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!HEX_COLOR.test(text)) {
+    throw new StudioError(`${where} needs a six-digit hex colour such as #1a2b3c, not "${String(value)}"`, 'invalid_hex');
+  }
+  return text.toLowerCase();
+}
+
+/**
+ * The logo is the one field that reaches outside the studio directory, so it is
+ * checked rather than trusted: a symlink could point anywhere and a directory is
+ * not an image. It is stored as text; later reads never open it again, so a logo
+ * deleted afterwards cannot make the kit unreadable.
+ */
+function cleanLogo(value) {
+  const text = cleanText(value, 'logo', MAX_LOGO, { required: false });
+  if (text === null) return '';
+  const resolved = expandPath(text);
+  let info;
+  try {
+    info = fs.lstatSync(resolved);
+  } catch {
+    throw new StudioError(`logo is not a file: "${text}" — a brand logo must be an existing file`, 'invalid_logo');
+  }
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new StudioError(`logo is not a regular file: "${text}"`, 'invalid_logo');
+  }
+  return resolved;
+}
+
+/** A role, capitalised for the sentences a person reads: "Text #777777 on ground #ffffff…". */
+function colorLabel(color) {
+  return `${color.role.charAt(0).toUpperCase()}${color.role.slice(1)} ${color.hex}`;
+}
+
+/**
+ * One validated brand kit.
+ *
+ * `checkLogo` is on only for a save: a stored kit is read back without touching
+ * its logo, exactly as a stored work's artifact is never opened.
+ */
+function cleanBrand(raw, where = 'a brand kit', { checkLogo = false } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new StudioError(`${where} is not an object`, 'invalid_brand');
+  }
+  assertKnownFields(raw, BRAND_FIELDS, where);
+  const name = cleanText(raw.name, 'brand name', MAX_BRAND_NAME);
+  if (!Array.isArray(raw.colors)) {
+    throw new StudioError('colors must be a list of swatches with a role and a hex value', 'invalid_colors');
+  }
+  if (raw.colors.length < MIN_COLORS || raw.colors.length > MAX_COLORS) {
+    throw new StudioError(`a brand kit has ${MIN_COLORS} to ${MAX_COLORS} colors, not ${raw.colors.length}`, 'invalid_colors');
+  }
+  const colors = raw.colors.map((entry, index) => {
+    const at = `color ${index + 1}`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new StudioError(`${at} is not a swatch object`, 'invalid_color');
+    }
+    assertKnownFields(entry, COLOR_FIELDS, at);
+    return { role: cleanRole(entry.role, at), hex: cleanHex(entry.hex, at) };
+  });
+  if (!colors.some((color) => color.role === 'text')) {
+    throw new StudioError('a brand kit needs at least one text color', 'missing_role');
+  }
+  if (!colors.some((color) => color.role === 'ground')) {
+    throw new StudioError('a brand kit needs at least one ground color', 'missing_role');
+  }
+  const fontsRaw = raw.fonts === undefined || raw.fonts === null ? {} : raw.fonts;
+  if (typeof fontsRaw !== 'object' || Array.isArray(fontsRaw)) {
+    throw new StudioError('fonts must be an object with a heading and a body font', 'invalid_fonts');
+  }
+  assertKnownFields(fontsRaw, FONT_FIELDS, 'fonts');
+  return {
+    name,
+    colors,
+    fonts: {
+      heading: cleanText(fontsRaw.heading, 'heading font', MAX_FONT, { required: false }) ?? '',
+      body: cleanText(fontsRaw.body, 'body font', MAX_FONT, { required: false }) ?? '',
+    },
+    tone: cleanText(raw.tone, 'tone', MAX_TONE, { required: false }) ?? '',
+    logo: checkLogo ? cleanLogo(raw.logo) : (cleanText(raw.logo, 'logo', MAX_LOGO, { required: false }) ?? ''),
+  };
+}
+
+/**
+ * Refuse the whole save when any text/ground pair misses AA for normal text.
+ *
+ * Every failing pair gets its own sentence, joined by newlines, so the person
+ * fixing it sees all of them at once and the tool result reads as a list.
+ * Primary and accent are not gated: they are used for fills and lines as often
+ * as for text, and a kit is allowed to keep a brand colour that fails on one
+ * ground.
+ */
+function assertContrast(colors) {
+  const texts = colors.filter((color) => color.role === 'text');
+  const grounds = colors.filter((color) => color.role === 'ground');
+  const failures = [];
+  for (const text of texts) {
+    for (const ground of grounds) {
+      const ratio = contrastRatio(text.hex, ground.hex);
+      if (ratio === null || ratio >= AA_NORMAL) continue;
+      failures.push(
+        `${colorLabel(text)} on ground ${ground.hex} measures ${ratio.toFixed(1)}:1 — at least ${AA_NORMAL}:1 is needed for text.`,
+      );
+    }
+  }
+  if (failures.length) throw new StudioError(failures.join('\n'), 'contrast_failed');
+}
+
+/**
+ * Every non-ground colour against every ground, with its ratio and AA verdict.
+ *
+ * The gate already guarantees text passes; this report exists so the page can
+ * show the advisory badges for primary and accent without a second round trip.
+ */
+function brandReport(colors) {
+  const grounds = colors.filter((color) => color.role === 'ground');
+  const rows = [];
+  for (const color of colors) {
+    if (color.role === 'ground') continue;
+    for (const ground of grounds) {
+      const ratio = contrastRatio(color.hex, ground.hex);
+      if (ratio === null) continue;
+      rows.push({
+        role: color.role,
+        hex: color.hex,
+        groundHex: ground.hex,
+        ratio: Math.round(ratio * 100) / 100,
+        aa: ratio >= AA_NORMAL,
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Read the brand file.
+ *
+ * A missing file means no kit, not an error. A file that cannot be read or
+ * validated throws, so a write built on it refuses rather than replaces a kit it
+ * could not understand. The logo is not re-checked here: deleting the image
+ * afterwards must not make the saved kit unwritable.
+ * @param {string} file - absolute path to brand.json.
+ * @returns {object|null} the validated kit, or null when none is saved.
+ */
+function readBrand(file) {
+  let raw;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw new StudioError(`cannot read ${BRAND_FILE}: ${String(error?.message ?? error)}`, 'store_unreadable', 500);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new StudioError(`${BRAND_FILE} is not valid JSON (${String(error?.message ?? error)}); fix or remove it`, 'store_corrupt', 500);
+  }
+  return cleanBrand(parsed, `the brand kit in ${BRAND_FILE}`);
+}
+
 /** One stored row, all seven fields present and clean. */
 function normalizeWork(raw, where = 'a work') {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -220,8 +430,8 @@ function readLibrary(file) {
   return parsed.map((row, index) => normalizeWork(row, `work ${index + 1} in ${LIBRARY_FILE}`));
 }
 
-/** Write the whole list atomically, with private modes. */
-function writeLibrary(file, works) {
+/** Write one JSON file atomically, with private modes. */
+function writePrivateJson(file, value) {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
@@ -231,7 +441,7 @@ function writeLibrary(file, works) {
   }
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
-    fs.writeFileSync(temp, `${JSON.stringify(works, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
     try {
       fs.chmodSync(temp, 0o600);
     } catch {
@@ -247,6 +457,11 @@ function writeLibrary(file, works) {
     }
     throw error;
   }
+}
+
+/** Write the whole list atomically, with private modes. */
+function writeLibrary(file, works) {
+  writePrivateJson(file, works);
 }
 
 /** Continue the numbering from the highest id present, so a live reference keeps its meaning. */
@@ -269,13 +484,15 @@ function byRecency(a, b) {
  * Open (or create) the library directory.
  *
  * `thumbs/` is created eagerly so a future thumbnail writer has a home; the
- * library file itself is only written on the first `addWork`, so opening the
- * plugin leaves no half-empty artifact behind.
+ * library file itself is only written on the first `addWork` and the brand file
+ * on the first `saveBrand`, so opening the plugin leaves no half-empty artifact
+ * behind.
  * @param {string} dir - absolute path to the studio directory.
  * @returns the library handle.
  */
 export function openStore(dir) {
   const libraryPath = path.join(dir, LIBRARY_FILE);
+  const brandPath = path.join(dir, BRAND_FILE);
   const thumbsDir = path.join(dir, THUMBS_DIR);
 
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -360,5 +577,29 @@ export function openStore(dir) {
     return removed;
   }
 
-  return { dir, libraryPath, thumbsDir, addWork, listWorks, removeWork, findWork };
+  /**
+   * The saved kit and its advisory report; `kit` is null when none is saved.
+   * @returns {{kit: object|null, report: object[]}}
+   */
+  function getBrand() {
+    const kit = readBrand(brandPath);
+    return { kit, report: kit ? brandReport(kit.colors) : [] };
+  }
+
+  /**
+   * Save a validated kit, refusing AA-failing text/ground pairs.
+   *
+   * The file is read first so a kit this process cannot understand is never
+   * replaced by a new one — the same rule the library follows.
+   * @returns {{kit: object, report: object[]}}
+   */
+  function saveBrand(input) {
+    const kit = cleanBrand(input, 'a brand kit', { checkLogo: true });
+    readBrand(brandPath);
+    assertContrast(kit.colors);
+    writePrivateJson(brandPath, kit);
+    return { kit, report: brandReport(kit.colors) };
+  }
+
+  return { dir, libraryPath, brandPath, thumbsDir, addWork, listWorks, removeWork, findWork, getBrand, saveBrand };
 }

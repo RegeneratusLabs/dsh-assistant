@@ -12,13 +12,17 @@
  * reads, and the client registrations — loaded through the shared harness, so
  * only the pure parts run. Phase 2 adds the brief-to-draft loop: the prefilled
  * conversation prompts, the preview/export routes (hermetic: no chrome spawn),
- * the overlay and download flow, and locale parity for every new string.
+ * the overlay and download flow, and locale parity for every new string. Phase 3
+ * adds the brand kit: the WCAG maths in both halves, the store's save gate and
+ * its refusals, the tool's brand action, the brand routes, and the Brand view's
+ * form, badges and prompt line.
  */
 import assert from 'node:assert/strict';
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const skillDir = path.join(root, 'skill');
@@ -198,6 +202,17 @@ assert.ok(!/var\(--dsw-alias-[a-z0-9-]+\)/.test(css), 'every theme token needs a
 const withoutFallbacks = css.replace(/var\(\s*--dsw-alias-[a-z0-9-]+\s*,\s*(?:rgba?\([^)]*\)|[^()]*)\)/g, 'var(--token)');
 const paints = withoutFallbacks.replace(/\/\*[\s\S]*?\*\//g, '');
 assert.ok(!/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(paints), 'client.js must not paint with a literal colour outside a var() fallback');
+// The only other colour literals in the file are the swatch data a person
+// edits — the starter kit and an added swatch's default — which are values in a
+// form, not paints. The block is marked so this scan can tell the two apart
+// without going blind to a literal colour sneaking into a component.
+const swatchData = /\/\* swatch data:[\s\S]*?\/\* end swatch data \*\//;
+assert.ok(swatchData.test(client), 'the swatch data must be marked for the colour scan');
+const outsideCss = client
+  .replace(/const CSS = `[\s\S]*?`;/, '')
+  .replace(swatchData, '')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(outsideCss), 'literal colours outside the marked swatch data are paints in disguise');
 pass('client: theme tokens only, each with a fallback, no second palette');
 
 // Every key the page asks for must exist in the English dictionary, and the
@@ -231,6 +246,7 @@ pass('host: $DSH_HOME/studio paths, 0700/0600 guards, one tool and the page rout
 const { apply, libraryDir } = await import('./index.js');
 const { openStore, StudioError } = await import('./store.js');
 const { buildTools } = await import('./tools.js');
+const { AA_NORMAL, contrastRatio: hostContrast } = await import('./color.js');
 
 /** The error a call throws, or null when it does not throw. */
 function thrown(fn) {
@@ -326,7 +342,7 @@ assert.match(refused.message, /^Not saved: a work has no field "id"/);
 const listed = await tool.execute({ action: 'list' });
 assert.match(listed.message, /^Works \(\d+\)\nWORK-\d+ {2}/);
 const unknownAction = await tool.execute({ action: 'wobble' });
-assert.match(unknownAction.message, /^Not saved: "wobble" is not add, list or remove\.$/);
+assert.match(unknownAction.message, /^Not saved: "wobble" is not add, list, remove or brand\.$/);
 const removedByTool = await tool.execute({ action: 'remove', id: JSON.parse(readFileSync(store.libraryPath, 'utf8')).at(-1).id });
 assert.match(removedByTool.message, /^Removed WORK-\d+: /);
 pass('tool: add/update/list/remove answer in plain sentences, refusals included');
@@ -348,7 +364,7 @@ const ctx = {
 await apply(ctx, { chromeBinary: missingChrome });
 assert.deepEqual(
   routes.map((route) => route.path).sort(),
-  ['/api/studio', '/api/studio/export', '/api/studio/preview', '/api/studio/thumb'],
+  ['/api/studio', '/api/studio/brand', '/api/studio/export', '/api/studio/preview', '/api/studio/thumb'],
 );
 assert.deepEqual(registered.map((definition) => definition.name), ['studio_library']);
 
@@ -356,6 +372,7 @@ const listRoute = routes.find((route) => route.path === '/api/studio');
 const empty = await (await listRoute.fetch({ url: '/api/studio', signal: undefined })).json();
 assert.equal(empty.ok, true);
 assert.deepEqual(empty.works, [], 'a fresh profile has no works');
+assert.equal(empty.brandName, null, 'a fresh profile has no brand kit name');
 
 const homeTool = registered[0];
 await homeTool.execute({ action: 'add', path: path.join(home, 'pages', 'landing.html'), title: 'Landing', module: 'web' });
@@ -985,5 +1002,957 @@ const closeButton = findElement(overlay, (element) => element.type === 'button' 
 closeButton.props.onClick();
 assert.equal(closed, 1, 'Close dismisses the overlay');
 pass('P2 client: plain prompts, Draft it + make-like contract, preview states, export fetch flow, motion detail, service degrade');
+
+/* ── Phase 3: the brand kit ───────────────────────────────────────────────── */
+
+/* Contrast maths: WCAG's published reference values, so a typo in the sRGB
+   curve is caught here rather than by a person noticing unreadable text. */
+assert.ok(Math.abs(hostContrast('#000000', '#ffffff') - 21) < 0.1, 'black on white is 21:1');
+assert.ok(hostContrast('#777777', '#999999') < 2, 'mid grey on mid grey is under 2:1');
+assert.ok(hostContrast('#333333', '#ffffff') >= 12, 'dark grey on white clears 12:1');
+assert.ok(hostContrast('#333333', '#ffffff') >= AA_NORMAL, 'and passes AA');
+assert.equal(AA_NORMAL, 4.5);
+assert.equal(hostContrast('#333333', 'not a colour'), null, 'a non-colour has no ratio');
+pass('P3 color: WCAG spot checks (21:1, sub-2:1, 12:1+, invalid input)');
+
+/* The store mirrors the library's conventions exactly — 0700/0600, atomic
+   writes, rejection by field name — and adds the gate that makes a saved kit
+   readable. */
+const brandStoreDir = path.join(home, 'brandstore');
+const brandStore = openStore(brandStoreDir);
+assert.equal(statSync(brandStoreDir).mode & 0o777, 0o700, 'the studio directory stays private');
+assert.ok(!existsSync(brandStore.brandPath), 'opening the store writes no brand file');
+assert.deepEqual(brandStore.getBrand(), { kit: null, report: [] }, 'no kits means a null kit and an empty report');
+
+const logoFile = path.join(home, 'logo.png');
+writeFileSync(logoFile, 'PNG', { mode: 0o600 });
+const kitInput = {
+  name: 'Harvest Studio',
+  colors: [
+    { role: 'primary', hex: '#3B6EF6' },
+    { role: 'text', hex: '#1A1A1A' },
+    { role: 'ground', hex: '#FFFFFF' },
+  ],
+  fonts: { heading: 'Fraunces', body: 'Inter' },
+  tone: 'warm, plain-spoken',
+  logo: logoFile,
+};
+const savedBrand = brandStore.saveBrand(kitInput);
+assert.equal(savedBrand.kit.name, 'Harvest Studio');
+assert.equal(savedBrand.kit.colors[1].hex, '#1a1a1a', 'hex is stored lowercase');
+assert.equal(savedBrand.kit.logo, logoFile);
+assert.equal(statSync(brandStore.brandPath).mode & 0o777, 0o600, 'the brand file is private');
+const readBackBrand = brandStore.getBrand();
+assert.deepEqual(readBackBrand.kit, savedBrand.kit, 'the kit round-trips through brand.json');
+assert.equal(readBackBrand.report.length, 2, 'each non-ground colour gets one advisory row');
+const textRow = readBackBrand.report.find((row) => row.role === 'text');
+assert.equal(textRow.aa, true);
+assert.ok(textRow.ratio >= 12, `text #1a1a1a on white is ${textRow.ratio}:1`);
+const primaryRow = readBackBrand.report.find((row) => row.role === 'primary');
+assert.equal(primaryRow.aa, false, 'primary is advisory, and the save was still allowed');
+assert.equal(typeof primaryRow.groundHex, 'string');
+
+/* The gate: every text/ground pair reaches AA, or the save is refused with one
+   sentence naming the pair, both hex values and the measured ratio. */
+const failingKit = {
+  name: 'Low contrast',
+  colors: [
+    { role: 'text', hex: '#777777' },
+    { role: 'ground', hex: '#999999' },
+    { role: 'primary', hex: '#111111' },
+  ],
+  fonts: { heading: '', body: '' },
+  tone: '',
+  logo: '',
+};
+const gate = thrown(() => brandStore.saveBrand(failingKit));
+assert.ok(gate instanceof StudioError, 'a failing pair is a named StudioError');
+assert.equal(gate.code, 'contrast_failed');
+assert.equal(gate.status, 400);
+assert.match(gate.message, /^Text #777777 on ground #999999 measures 1\.6:1 — at least 4\.5:1 is needed for text\.$/);
+assert.equal(gate.message.split('\n').length, 1, 'one sentence for one failing pair');
+assert.equal(brandStore.getBrand().kit.name, 'Harvest Studio', 'a refused save leaves the saved kit alone');
+assert.ok(!storeBody.includes('colorLabel(ground)'), 'the gate has no dead ground branch');
+assert.match(storeBody, /on ground \$\{ground\.hex\}/, 'the gate names grounds directly');
+
+const baseKit = () => ({
+  name: 'Kit',
+  colors: [
+    { role: 'text', hex: '#111111' },
+    { role: 'ground', hex: '#ffffff' },
+  ],
+  fonts: { heading: '', body: '' },
+  tone: '',
+  logo: '',
+});
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: [{ role: 'text', hex: '#12345' }, { role: 'ground', hex: '#ffffff' }] }))?.code,
+  'invalid_hex',
+);
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: [{ role: 'brand', hex: '#111111' }, { role: 'ground', hex: '#ffffff' }] }))?.code,
+  'invalid_role',
+);
+const unknownBrandField = thrown(() => brandStore.saveBrand({ ...baseKit(), palette: [] }));
+assert.equal(unknownBrandField?.code, 'unknown_field');
+assert.match(unknownBrandField.message, /has no field "palette"/, 'an unknown field is named');
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: [{ role: 'text', hex: '#111111', label: 'x' }, { role: 'ground', hex: '#ffffff' }] }))?.code,
+  'unknown_field',
+);
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: Array.from({ length: 9 }, () => ({ role: 'accent', hex: '#111111' })) }))?.code,
+  'invalid_colors',
+);
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: [{ role: 'ground', hex: '#ffffff' }, { role: 'primary', hex: '#111111' }] }))?.code,
+  'missing_role',
+);
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), colors: [{ role: 'text', hex: '#111111' }, { role: 'primary', hex: '#111111' }] }))?.code,
+  'missing_role',
+);
+assert.equal(thrown(() => brandStore.saveBrand({ ...baseKit(), name: '   ' }))?.code, 'missing_field');
+assert.equal(thrown(() => brandStore.saveBrand({ ...baseKit(), name: 'x'.repeat(81) }))?.code, 'field_too_long');
+assert.equal(thrown(() => brandStore.saveBrand({ ...baseKit(), tone: 'x'.repeat(401) }))?.code, 'field_too_long');
+
+/* The logo is the one field that reaches outside the studio directory: it must
+   be an existing regular file, and a symlink could point anywhere. */
+assert.equal(
+  thrown(() => brandStore.saveBrand({ ...baseKit(), logo: path.join(home, 'missing-logo.png') }))?.code,
+  'invalid_logo',
+);
+const linkedLogo = path.join(home, 'linked-logo.png');
+try {
+  symlinkSync(logoFile, linkedLogo);
+  const symlinkError = thrown(() => brandStore.saveBrand({ ...baseKit(), logo: linkedLogo }));
+  assert.ok(symlinkError instanceof StudioError, 'a symlink logo is refused');
+  assert.equal(symlinkError.code, 'invalid_logo');
+} catch (error) {
+  // Windows without developer mode cannot create a symlink; the check is
+  // meaningless there, but any other failure is real.
+  if (!['EPERM', 'EACCES', 'ENOSYS'].includes(error?.code)) throw error;
+}
+
+/* A file that cannot be read is reported and never overwritten. */
+const corruptBrandDir = path.join(home, 'corruptbrand');
+const corruptBrand = openStore(corruptBrandDir);
+writeFileSync(corruptBrand.brandPath, '{not json', { mode: 0o600 });
+assert.equal(thrown(() => corruptBrand.getBrand())?.code, 'store_corrupt');
+assert.equal(thrown(() => corruptBrand.saveBrand(baseKit()))?.code, 'store_corrupt', 'a write refuses a brand file it cannot read');
+writeFileSync(corruptBrand.brandPath, JSON.stringify({ ...baseKit(), extra: true }), { mode: 0o600 });
+assert.equal(thrown(() => corruptBrand.getBrand())?.code, 'unknown_field');
+assert.equal(readFileSync(corruptBrand.brandPath, 'utf8').includes('extra'), true, 'the unreadable file was not replaced');
+pass('P3 store: round-trip, AA gate refusal, named validation, modes, corrupt-file refusal, logo symlink refused');
+
+/* The tool: the model reads the kit at kickoff and saves it through the same
+   gate, and every answer is a sentence it can act on. */
+const [brandTool] = buildTools({ store: brandStore });
+assert.match(
+  (await brandTool.execute({ action: 'brand', op: 'get' })).message,
+  /^Brand: Harvest Studio\nColors: primary #3b6ef6, text #1a1a1a, ground #ffffff\n/,
+);
+const noBrandTool = buildTools({ store: openStore(path.join(home, 'nobrand')) })[0];
+assert.equal((await noBrandTool.execute({ action: 'brand', op: 'get' })).message, 'No brand kit saved yet.');
+const savedBrandMessage = await brandTool.execute({ action: 'brand', op: 'save', kit: baseKit() });
+assert.match(savedBrandMessage.message, /^Saved the brand kit "Kit": 2 colors; text on ground passes AA\.$/);
+const refusedBrandMessage = await brandTool.execute({ action: 'brand', op: 'save', kit: failingKit });
+assert.match(refusedBrandMessage.message, /^Not saved: Text #777777 on ground #999999 measures 1\.6:1/);
+assert.match(refusedBrandMessage.message, /4\.5:1 is needed for text\.$/);
+assert.match((await brandTool.execute({ action: 'brand', op: 'delete' })).message, /^Not saved: "delete" is not get or save\.$/);
+assert.match((await brandTool.execute({ action: 'brand' })).message, /^Brand: Kit\n/);
+pass('P3 tool: brand get absent/present, save and refusal in plain sentences');
+
+/* The routes: one path, both verbs, the same error contract, and the list
+   carrying just the name Home needs. */
+const brandRoute = routes.find((route) => route.path === '/api/studio/brand');
+assert.ok(brandRoute, 'the brand route is registered');
+assert.ok(brandRoute.methods.includes('GET') && brandRoute.methods.includes('POST'), 'one route serves both verbs');
+const freshBrandResponse = await brandRoute.fetch({ url: '/api/studio/brand' });
+assert.equal(freshBrandResponse.status, 200);
+const freshBrand = await freshBrandResponse.json();
+assert.deepEqual(Object.keys(freshBrand).sort(), ['kit', 'ok', 'report']);
+assert.equal(freshBrand.ok, true);
+assert.equal(freshBrand.kit, null);
+assert.deepEqual(freshBrand.report, []);
+
+const routeKit = { ...baseKit(), name: 'Route Kit', colors: [{ role: 'text', hex: '#222222' }, { role: 'ground', hex: '#f5f5f5' }] };
+const savedBrandResponse = await brandRoute.fetch({
+  url: '/api/studio/brand',
+  method: 'POST',
+  json: async () => ({ kit: routeKit }),
+});
+assert.equal(savedBrandResponse.status, 200);
+const savedBrandPayload = await savedBrandResponse.json();
+assert.equal(savedBrandPayload.ok, true);
+assert.equal(savedBrandPayload.kit.name, 'Route Kit');
+assert.ok(Array.isArray(savedBrandPayload.report));
+assert.equal(savedBrandPayload.report[0].role, 'text');
+assert.equal(savedBrandPayload.report[0].aa, true);
+
+const listedAfterBrand = await (await listRoute.fetch({ url: '/api/studio' })).json();
+assert.equal(listedAfterBrand.brandName, 'Route Kit', 'the list carries the saved kit name for the Home chip');
+
+const refusedBrandResponse = await brandRoute.fetch({
+  url: '/api/studio/brand',
+  method: 'POST',
+  json: async () => ({ kit: failingKit }),
+});
+assert.equal(refusedBrandResponse.status, 400);
+const refusedBrandPayload = await refusedBrandResponse.json();
+assert.equal(refusedBrandPayload.ok, false);
+assert.equal(refusedBrandPayload.code, 'contrast_failed');
+assert.match(refusedBrandPayload.error, /measures 1\.6:1/);
+
+const badBodyResponse = await brandRoute.fetch({
+  url: '/api/studio/brand',
+  method: 'POST',
+  json: async () => {
+    throw new Error('nope');
+  },
+});
+assert.equal(badBodyResponse.status, 400);
+assert.match((await badBodyResponse.json()).error, /request body is not JSON/);
+assert.match(indexBody, /\/api\/studio\/brand/, 'index.js names the brand route');
+pass('P3 routes: GET kit+report, POST validation and gate refusal, list brandName, bad body');
+
+/* The skill's one new sentence: the model is told where the kit comes from and
+   that it is safe because it passed its own gate. */
+assert.match(skill, /works tool's brand action/);
+assert.match(skill, /contrast gate/);
+assert.ok(skill.split('\n').filter((line) => line.includes('works tool')).length === 1, 'one sentence, not a section');
+pass('P3 skill: kickoff names the brand action and the gate');
+
+/* The client mirrors the Host maths; the parity assertion is what keeps the two
+   copies honest. */
+for (const [first, second] of [
+  ['#000000', '#ffffff'],
+  ['#777777', '#999999'],
+  ['#333333', '#ffffff'],
+]) {
+  assert.equal(L.contrastRatio(first, second), hostContrast(first, second), `client and host agree on ${first} vs ${second}`);
+}
+const clientPairs = L.contrastReport([
+  { role: 'text', hex: '#777777' },
+  { role: 'ground', hex: '#999999' },
+  { role: 'primary', hex: '#3b6ef6' },
+  { role: 'ground', hex: '#ffffff' },
+]);
+assert.equal(clientPairs.length, 4, 'two non-ground colours times two grounds');
+const failingPair = clientPairs.find((pair) => pair.hex === '#777777' && pair.groundHex === '#999999');
+assert.equal(failingPair.aa, false);
+assert.equal(failingPair.ratio, 1.57);
+const starter = L.starterKit();
+assert.equal(starter.colors.length, 2);
+assert.ok(starter.colors.some((color) => color.role === 'text') && starter.colors.some((color) => color.role === 'ground'));
+assert.ok(L.contrastReport(starter.colors).every((pair) => pair.aa), 'the starter kit is readable by construction');
+
+/* The Brand view: a controlled form with a swatch row per colour, live badges,
+   add/remove, and the save action. */
+const translate = (key) => L.en[key] ?? key;
+const failingDraft = {
+  name: 'Low',
+  colors: [
+    { role: 'text', hex: '#777777' },
+    { role: 'ground', hex: '#999999' },
+  ],
+  fonts: { heading: 'Fraunces', body: 'Inter' },
+  tone: 'warm',
+  logo: '',
+};
+const brandDrafts = [];
+let savedKit = null;
+const brandView = L.BrandView({
+  draft: failingDraft,
+  onDraft: (next) => brandDrafts.push(next),
+  onSave: (kit) => {
+    savedKit = kit;
+  },
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: false,
+  hasKit: true,
+  onRetry: () => {},
+  t: translate,
+});
+assert.equal(brandView.type, 'div');
+const nameField = findElement(brandView, (element) => element.props?.id === 'stu-brand-name');
+assert.equal(nameField.type, 'input');
+assert.equal(nameField.props.value, 'Low');
+assert.equal(nameField.props.className, 'stu-input');
+const colorFields = findElements(brandView, (element) => element.type === 'input' && element.props?.type === 'color');
+assert.equal(colorFields.length, 2, 'one colour input per swatch');
+assert.deepEqual(colorFields.map((field) => field.props.value), ['#777777', '#999999']);
+const hexInputs = findElements(
+  brandView,
+  (element) => element.type === 'input' && String(element.props?.className ?? '').includes('stu-swatchhex'),
+);
+assert.equal(hexInputs.length, 2, 'the hex is an editable field per swatch');
+assert.deepEqual(hexInputs.map((field) => field.props.value), ['#777777', '#999999']);
+assert.equal(hexInputs[0].props.maxLength, 7, 'the hex field accepts #rrggbb');
+const roleSelects = findElements(brandView, (element) => element.type === 'select');
+assert.deepEqual(roleSelects.map((select) => select.props.value), ['text', 'ground']);
+assert.equal(roleSelects[0].children.length, 4, 'the four roles are offered');
+assert.deepEqual(
+  roleSelects[0].children.map((option) => option.children[0]),
+  ['Primary', 'Accent', 'Text', 'Background'],
+  'the ground token displays as Background',
+);
+const roleLabels = findElements(brandView, (element) => element.props?.className === 'stu-swatchlabel');
+assert.equal(roleLabels.length, 2, 'each role select has a visible label');
+assert.equal(roleLabels[0].children[0], 'Role');
+assert.equal(roleLabels[0].props.htmlFor, 'stu-brand-role-0', 'the visible label points at its select');
+assert.deepEqual(
+  colorFields.map((field) => field.props['aria-label']),
+  ['Text color', 'Background color'],
+  'the colour picker is named by its role',
+);
+const badges = findElements(
+  brandView,
+  (element) => element.type === 'li' && String(element.props?.className ?? '').includes('stu-pair-'),
+);
+assert.equal(badges.length, 1, 'one text/background pair is badged');
+assert.match(String(badges[0].children), /#777777 on background #999999: 1\.6:1/);
+assert.match(String(badges[0].children), /not enough contrast — try a darker text or a lighter ground\./);
+assert.ok(String(badges[0].props.className).includes('stu-pair-fail'));
+assert.equal(badges[0].props.title, 'WCAG AA needs 4.5:1 for normal text.', 'AA stays available in the title');
+const pairList = findElement(brandView, (element) => element.type === 'ul' && element.props?.className === 'stu-pairs');
+assert.equal(pairList.props.role, 'status', 'the badge list is a live region');
+assert.equal(pairList.props['aria-live'], 'polite');
+const hints = findElements(brandView, (element) => element.props?.className === 'stu-hint');
+assert.ok(hints.some((hint) => String(hint.children).includes('Text is your writing')), 'the roles are explained');
+assert.ok(hints.some((hint) => String(hint.children).includes('Up to 8 colors')), 'the swatch cap is stated up front');
+
+/* The hex field: typing lowercases at once, and leaving it expands shorthand. */
+assert.equal(L.normaliseHex('#ABC'), '#aabbcc');
+assert.equal(L.normaliseHex('#AABBCC'), '#aabbcc');
+assert.equal(L.normaliseHex('AABBCC'), '#aabbcc', 'a missing # is supplied');
+assert.equal(L.normaliseHex('#12345'), null);
+assert.equal(L.normaliseHex(''), null);
+hexInputs[0].props.onChange({ target: { value: '#ABCDEF' } });
+assert.equal(brandDrafts.at(-1).colors[0].hex, '#abcdef', 'typed hex is lowercased immediately');
+hexInputs[0].props.onBlur({ target: { value: '#ABC' } });
+assert.equal(brandDrafts.at(-1).colors[0].hex, '#aabbcc', 'leaving the field expands the shorthand');
+hexInputs[0].props.onBlur({ target: { value: '#12' } });
+assert.equal(brandDrafts.at(-1).colors[0].hex, '#aabbcc', 'an unparseable value leaves the stored hex alone');
+
+const addSwatch = findElement(brandView, (element) => element.type === 'button' && element.children.includes('Add a color'));
+assert.equal(addSwatch.props.disabled, false, 'Add is available below the cap');
+addSwatch.props.onClick();
+assert.equal(brandDrafts.at(-1).colors.length, 3);
+assert.equal(brandDrafts.at(-1).colors[2].role, 'primary', 'the first added colour becomes the primary');
+const removeButtons = findElements(brandView, (element) => element.type === 'button' && element.children.includes('Remove'));
+assert.equal(removeButtons.length, 2, 'one Remove per swatch');
+removeButtons[1].props.onClick();
+assert.deepEqual(brandDrafts.at(-1).colors.map((color) => color.role), ['text']);
+
+const toneField = findElement(brandView, (element) => element.props?.id === 'stu-brand-tone');
+assert.equal(toneField.type, 'textarea');
+assert.equal(toneField.props.value, 'warm');
+const logoField = findElement(brandView, (element) => element.props?.id === 'stu-brand-logo');
+assert.equal(logoField.props.value, '');
+const headingFontField = findElement(brandView, (element) => element.props?.id === 'stu-brand-font-heading');
+const bodyFontField = findElement(brandView, (element) => element.props?.id === 'stu-brand-font-body');
+assert.deepEqual([headingFontField.props.value, bodyFontField.props.value], ['Fraunces', 'Inter']);
+const headingFontLabel = findElement(brandView, (element) => element.type === 'label' && element.props?.htmlFor === 'stu-brand-font-heading');
+const bodyFontLabel = findElement(brandView, (element) => element.type === 'label' && element.props?.htmlFor === 'stu-brand-font-body');
+assert.equal(headingFontLabel.children[0], 'Heading font', 'the font fields have visible labels');
+assert.equal(bodyFontLabel.children[0], 'Body font');
+assert.ok(hints.some((hint) => String(hint.children).includes('pinned font library')));
+const logoLabel = findElement(brandView, (element) => element.type === 'label' && element.props?.htmlFor === 'stu-brand-logo');
+assert.equal(logoLabel.children[0], 'Logo image (optional)');
+assert.ok(hints.some((hint) => String(hint.children).includes('ask in chat')), 'the logo hint offers the chat route');
+
+const saveKitButton = findElement(brandView, (element) => element.type === 'button' && element.children.includes('Save brand kit'));
+assert.equal(saveKitButton.props.disabled, false, 'Save is available once the kit has a name');
+assert.equal(saveKitButton.props['aria-busy'], false);
+saveKitButton.props.onClick();
+assert.equal(savedKit.name, 'Low', 'Save hands the page the current draft');
+
+/* Save waits for a name: the starter kit has none, so the Host's
+   "brand name is empty" refusal is never the first thing a person meets. */
+const namelessView = L.BrandView({
+  draft: L.starterKit(),
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: false,
+  hasKit: false,
+  onRetry: () => {},
+  t: translate,
+});
+const namelessSave = findElement(namelessView, (element) => element.type === 'button' && element.children.includes('Save brand kit'));
+assert.equal(namelessSave.props.disabled, true, 'Save stays off until the kit has a name');
+const namelessName = findElement(namelessView, (element) => element.props?.id === 'stu-brand-name');
+assert.equal(namelessName.props.required, true);
+assert.equal(namelessName.props['aria-required'], 'true');
+const whitespaceView = L.BrandView({
+  draft: { ...L.starterKit(), name: '   ' },
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: false,
+  hasKit: false,
+  onRetry: () => {},
+  t: translate,
+});
+assert.equal(
+  findElement(whitespaceView, (element) => element.type === 'button' && element.children.includes('Save brand kit')).props.disabled,
+  true,
+  'whitespace is not a name',
+);
+
+const heading = findElement(brandView, (element) => element.type === 'h2' && element.props?.className === 'stu-brandtitle');
+assert.ok(heading, 'the Brand view has a heading');
+assert.equal(heading.children[0], 'Your brand kit');
+assert.equal(heading.props.tabIndex, -1, 'the heading can take focus');
+assert.equal(typeof heading.props.ref, 'object', 'the heading is the focus target');
+assert.match(client, /heading\.current/, 'the heading is focused when the view is ready');
+
+/* The cap: Add stops at eight, with the limit stated rather than discovered
+   from a refused save. */
+const fullDraft = {
+  name: 'Full kit',
+  colors: [
+    { role: 'text', hex: '#1a1a1a' },
+    { role: 'ground', hex: '#ffffff' },
+    ...Array.from({ length: 6 }, () => ({ role: 'accent', hex: '#c9822b' })),
+  ],
+  fonts: { heading: '', body: '' },
+  tone: '',
+  logo: '',
+};
+const fullView = L.BrandView({
+  draft: fullDraft,
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: false,
+  hasKit: true,
+  onRetry: () => {},
+  t: translate,
+});
+const fullAdd = findElement(fullView, (element) => element.type === 'button' && element.children.includes('Add a color'));
+assert.equal(fullAdd.props.disabled, true, 'Add stops at eight swatches');
+assert.equal(fullAdd.props.title, 'Up to 8 colors.');
+
+/* Primary/accent badges are advice, never a false failure: #3b6ef6 on white is
+   under AA for text but is not gated, and must not paint red. */
+const advisoryDraft = {
+  name: 'Advisory',
+  colors: [
+    { role: 'text', hex: '#111111' },
+    { role: 'ground', hex: '#ffffff' },
+    { role: 'primary', hex: '#3b6ef6' },
+  ],
+  fonts: { heading: '', body: '' },
+  tone: '',
+  logo: '',
+};
+const advisoryView = L.BrandView({
+  draft: advisoryDraft,
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: false,
+  hasKit: true,
+  onRetry: () => {},
+  t: translate,
+});
+const advisoryBadges = findElements(
+  advisoryView,
+  (element) => element.type === 'li' && String(element.props?.className ?? '').includes('stu-pair-'),
+);
+const primaryBadge = advisoryBadges.find((element) => String(element.children).includes('Primary #3b6ef6'));
+assert.ok(primaryBadge, 'the primary swatch gets a badge');
+assert.ok(String(primaryBadge.props.className).includes('stu-pair-note'), 'primary is neutral, not red');
+assert.ok(!String(primaryBadge.props.className).includes('stu-pair-fail'));
+assert.match(String(primaryBadge.children), /fine for fills and large shapes/);
+const passingTextBadge = advisoryBadges.find((element) => String(element.children).includes('Text #111111'));
+assert.match(String(passingTextBadge.children), /easy to read/, 'the pass copy is plain');
+assert.ok(String(passingTextBadge.props.className).includes('stu-pair-ok'));
+
+/* The busy state is announced, not just a disabled button. */
+const savingView = L.BrandView({
+  draft: failingDraft,
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: true,
+  saved: false,
+  hasKit: true,
+  onRetry: () => {},
+  t: translate,
+});
+const savingButton = findElement(savingView, (element) => element.type === 'button' && element.children.includes('Saving…'));
+assert.equal(savingButton.props.disabled, true);
+assert.equal(savingButton.props['aria-busy'], true);
+assert.ok(
+  findElements(savingView, (element) => element.props?.role === 'status').some((element) => String(element.children).includes('Saving…')),
+  'the busy state is a live line as well',
+);
+
+const erroredBrand = L.BrandView({
+  ...{
+    draft: failingDraft,
+    onDraft: () => {},
+    onSave: () => {},
+    status: 'ready',
+    error: null,
+    saving: false,
+    saved: false,
+    hasKit: true,
+    onRetry: () => {},
+    t: translate,
+  },
+  errors: ['Text #777777 on ground #999999 measures 1.6:1 — at least 4.5:1 is needed for text.'],
+});
+const alerts = findElements(erroredBrand, (element) => element.props?.role === 'alert');
+assert.equal(alerts.length, 1, 'each refusal sentence gets its own alert line');
+assert.match(String(alerts[0].children), /measures 1\.6:1/);
+const savedBrandView = L.BrandView({
+  draft: failingDraft,
+  onDraft: () => {},
+  onSave: () => {},
+  status: 'ready',
+  error: null,
+  errors: [],
+  saving: false,
+  saved: true,
+  hasKit: true,
+  onRetry: () => {},
+  t: translate,
+});
+assert.ok(
+  findElements(savedBrandView, (element) => element.props?.role === 'status').some((element) =>
+    String(element.children).includes('Brand kit saved'),
+  ),
+  'the saved confirmation is a status line',
+);
+
+/* The Home chip opens the Brand view and is absent without a kit. */
+let chipClicks = 0;
+const brandHome = L.HomeView({
+  works: [],
+  status: 'ready',
+  error: null,
+  brief: 'x',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  brandName: 'Harvest Studio',
+  onBrand: () => {
+    chipClicks += 1;
+  },
+  t: translate,
+});
+const chip = findElement(brandHome, (element) => element.props?.className === 'stu-brandchip');
+assert.ok(chip, 'Home shows the brand chip when a kit exists');
+assert.equal(chip.type, 'button', 'the chip is a button, not an inert label');
+assert.equal(chip.children[0], 'Brand: Harvest Studio');
+assert.equal(chip.props.title, 'Every draft follows this kit');
+chip.props.onClick();
+assert.equal(chipClicks, 1, 'the chip opens the Brand view');
+assert.equal(findElement(homeFor('x', () => {}), (element) => element.props?.className === 'stu-brandchip'), null, 'no chip without a kit');
+
+/* The prompt line: present with a kit, absent — byte-identical — without one. */
+const plainFree = L.freeBrief('a deck for the offsite');
+assert.ok(!/brand kit|works tool/i.test(plainFree), 'no brand line without a kit');
+assert.equal(L.freeBrief('a deck for the offsite', null), plainFree);
+assert.equal(L.freeBrief('a deck for the offsite', '   '), plainFree);
+const brandedFree = L.freeBrief('a deck for the offsite', 'Harvest Studio');
+assert.match(brandedFree, /Follow my saved brand kit \(Harvest Studio\)\./);
+assert.ok(!/works tool|read it/i.test(brandedFree), 'the line names no tool and no machinery');
+assert.equal(brandedFree.split('\n').filter((line) => line.includes('brand kit')).length, 1, 'exactly one line');
+assert.ok(!/studio_library|#[0-9a-f]{6}/i.test(brandedFree), 'no tool ids or hex values in the prompt');
+assert.equal(
+  brandedFree,
+  plainFree.replace(
+    '\n\nThis is a starting point',
+    '\n\nFollow my saved brand kit (Harvest Studio).\n\nThis is a starting point',
+  ),
+  'the no-kit prompt is unchanged; a kit inserts one paragraph',
+);
+for (const module of ['deck', 'web', 'motion', 'infographic']) {
+  const plain = L.quickStart(module);
+  assert.ok(!/brand kit/i.test(plain), `${module} carries no brand line without a kit`);
+  const branded = L.quickStart(module, 'Harvest Studio');
+  assert.match(branded, /saved brand kit \(Harvest Studio\)/);
+  assert.equal(branded.split('\n').filter((line) => line.includes('brand kit')).length, 1);
+  assert.equal(
+    branded,
+    plain.replace('\n\nTopic: ', '\n\nFollow my saved brand kit (Harvest Studio).\n\nTopic: '),
+    `${module} only gains the one paragraph`,
+  );
+}
+const plainLikePrompt = L.makeLike(likeWork);
+assert.ok(!/brand kit/i.test(plainLikePrompt));
+const brandedLike = L.makeLike(likeWork, 'Harvest Studio');
+assert.match(brandedLike, /saved brand kit \(Harvest Studio\)/);
+assert.ok(!brandedLike.includes(likeWork.path), 'still no absolute path');
+assert.equal(
+  brandedLike,
+  plainLikePrompt.replace(
+    '\n\nNew content:',
+    '\n\nFollow my saved brand kit (Harvest Studio).\n\nNew content:',
+  ),
+);
+
+/* The kit's two request paths, with an injected fetch, so the success and
+   refusal shapes are pinned without a server. */
+const brandCalls = [];
+const okBrandFetch = async (url, init) => {
+  brandCalls.push({ url, init });
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, kit: { name: 'Harvest Studio' }, report: [{ role: 'text', aa: true }] }),
+  };
+};
+const fetchedBrand = await L.fetchBrand(okBrandFetch);
+assert.equal(fetchedBrand.ok, true);
+assert.equal(fetchedBrand.kit.name, 'Harvest Studio');
+assert.match(brandCalls[0].url, /api\/studio\/brand$/);
+assert.equal(brandCalls[0].init.method, undefined, 'GET has no method override');
+const postedBrand = await L.saveBrand(okBrandFetch, baseKit());
+assert.equal(postedBrand.ok, true);
+assert.equal(brandCalls[1].init.method, 'POST');
+assert.equal(JSON.parse(brandCalls[1].init.body).kit.name, 'Kit', 'the draft travels as {kit}');
+assert.equal(brandCalls[1].init.headers['content-type'], 'application/json');
+
+const refusedBrandFetch = async () => ({
+  ok: false,
+  status: 400,
+  json: async () => ({ ok: false, code: 'contrast_failed', error: 'Text #777777 on ground #999999 measures 1.6:1 — at least 4.5:1 is needed for text.' }),
+});
+const refusedSave = await L.saveBrand(refusedBrandFetch, failingKit);
+assert.equal(refusedSave.ok, false);
+assert.match(refusedSave.error, /measures 1\.6:1/, 'the Host sentence is what the form shows');
+const offlineBrandFetch = async () => {
+  throw new Error('offline');
+};
+assert.match((await L.fetchBrand(offlineBrandFetch)).error, /Could not reach the server/);
+
+/* Locale: every new string exists in both dictionaries (the key/value parity
+   above already holds the two in step), and the file stays English. */
+for (const key of [
+  'brand',
+  'brandHeading',
+  'brandName',
+  'brandColors',
+  'brandColorsHint',
+  'brandColorPicker',
+  'brandUpToColors',
+  'brandContrast',
+  'brandPair',
+  'brandPairOk',
+  'brandPairFail',
+  'brandPairAdvisory',
+  'brandPairAaTitle',
+  'brandSave',
+  'brandChip',
+  'brandChipTitle',
+  'rolePrimary',
+  'roleAccent',
+  'roleText',
+  'roleGround',
+]) {
+  assert.ok(Object.prototype.hasOwnProperty.call(dictionary, key), `locale/en.json needs ui.${key}`);
+}
+assert.equal(dictionary.brandPairOk, 'easy to read', 'the pass copy is plain, not a standards code');
+assert.match(dictionary.brandPairFail, /try a darker text or a lighter ground\.$/, 'the fail copy states the fix');
+assert.equal(dictionary.roleGround, 'Background', 'the ground role is Background in the UI');
+assert.ok(!cjk.test(read('locale', 'en.json')), 'locale/en.json is English');
+assert.match(L.en.brandChip, /\{name\}/, 'the chip template carries its placeholder');
+assert.equal(L.format(L.en.brandChip, { name: 'Harvest Studio' }), 'Brand: Harvest Studio');
+assert.equal(L.format('{missing} stays', {}), '{missing} stays', 'an unknown placeholder is left alone');
+pass('P3 client: contrast parity, Brand view form + live badge, Home chip, prompt line both ways, brand fetch/save, locale keys');
+
+/* ── the page's effects: a living closure, not a dead one ─────────────────── */
+
+/*
+ * The shared harness stubs React, so it can render element trees but cannot run
+ * effects or apply state updates. The brand load is an effect, and it had a bug
+ * the stub could not see: the effect depended on the status it set itself, so
+ * its own first update re-ran it, cleaned up the in-flight fetch, and discarded
+ * an answer the route had already sent. This small runtime is enough to
+ * reproduce that shape: state, dependency-checked effects with cleanups, and a
+ * re-render after every update.
+ */
+function createHookRuntime() {
+  const slots = [];
+  let index = 0;
+  let rendering = false;
+  let dirty = false;
+  let lastTree = null;
+  const runtime = {
+    component: null,
+    props: null,
+    fetchHandler: () => Promise.reject(new Error('fetch was not stubbed')),
+    react: null,
+    render: null,
+    tree: () => lastTree,
+  };
+
+  const schedule = () => {
+    if (rendering) {
+      dirty = true;
+      return;
+    }
+    runtime.render(runtime.component, runtime.props);
+  };
+
+  const sameDeps = (left, right) =>
+    left.length === right.length && left.every((value, at) => Object.is(value, right[at]));
+
+  const react = {
+    Fragment: Symbol.for('react.fragment'),
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    useState(initial) {
+      const at = index++;
+      slots[at] ??= { kind: 'state', value: typeof initial === 'function' ? initial() : initial };
+      const slot = slots[at];
+      return [
+        slot.value,
+        (next) => {
+          const value = typeof next === 'function' ? next(slot.value) : next;
+          if (Object.is(value, slot.value)) return;
+          slot.value = value;
+          schedule();
+        },
+      ];
+    },
+    useReducer(reducer, initial) {
+      const at = index++;
+      slots[at] ??= { kind: 'state', value: initial };
+      const slot = slots[at];
+      return [
+        slot.value,
+        (action) => {
+          const value = reducer(slot.value, action);
+          if (Object.is(value, slot.value)) return;
+          slot.value = value;
+          schedule();
+        },
+      ];
+    },
+    useEffect(fn, deps) {
+      const at = index++;
+      slots[at] ??= { kind: 'effect', started: false, deps: undefined, cleanup: undefined, next: undefined };
+      slots[at].next = { fn, deps };
+    },
+    useLayoutEffect(fn, deps) {
+      react.useEffect(fn, deps);
+    },
+    useMemo(factory) {
+      return factory();
+    },
+    useCallback(fn) {
+      return fn;
+    },
+    useRef(value) {
+      const at = index++;
+      slots[at] ??= { kind: 'ref', ref: { current: value } };
+      return slots[at].ref;
+    },
+    useContext: () => ({}),
+    memo: (component) => component,
+    forwardRef: (component) => component,
+    createContext: (value) => ({ Provider: null, Consumer: null, _value: value }),
+    startTransition: (fn) => fn(),
+  };
+  runtime.react = react;
+
+  runtime.render = (component, props) => {
+    runtime.component = component;
+    runtime.props = props;
+    rendering = true;
+    let guard = 0;
+    try {
+      do {
+        dirty = false;
+        index = 0;
+        lastTree = component(props);
+        const toRun = [];
+        for (const slot of slots) {
+          if (slot?.kind !== 'effect' || !slot.next) continue;
+          const changed =
+            slot.started !== true || slot.next.deps === undefined || !sameDeps(slot.deps, slot.next.deps);
+          if (!changed) continue;
+          slot.started = true;
+          slot.deps = slot.next.deps;
+          toRun.push({ slot, fn: slot.next.fn });
+        }
+        for (const slot of slots) if (slot?.kind === 'effect') slot.next = undefined;
+        for (const { slot, fn } of toRun) {
+          if (slot.cleanup) {
+            const cleanup = slot.cleanup;
+            slot.cleanup = undefined;
+            cleanup();
+          }
+          const cleanup = fn();
+          slot.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
+        }
+      } while (dirty && ++guard < 100);
+    } finally {
+      rendering = false;
+    }
+    return lastTree;
+  };
+
+  return runtime;
+}
+
+/** Load client.js again, this time with the hook runtime as its React. */
+function loadClientWithHooks(source, fetchHandler) {
+  const runtime = createHookRuntime();
+  runtime.fetchHandler = fetchHandler;
+  const registrations = [];
+  const noop = () => {};
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load: (registration) => registrations.push(registration) },
+      addEventListener: noop,
+      removeEventListener: noop,
+    },
+    document: {
+      baseURI: 'http://localhost/',
+      visibilityState: 'visible',
+      addEventListener: noop,
+      removeEventListener: noop,
+    },
+    fetch: (...args) => runtime.fetchHandler(...args),
+    URL,
+    console,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'plugins/studio/client.js' });
+  const registration = registrations[0];
+  assert.ok(registration, 'the client bundle registers itself');
+  const api = registration.factory((name) => {
+    if (name === 'react') return runtime.react;
+    throw new Error(`unexpected module ${name}`);
+  });
+  return { api, runtime };
+}
+
+/* The resolved-after-re-render case: switch to Brand, let the effect's own
+   status update re-render the page, then answer the request. If the effect
+   depended on that status, its cleanup would have killed the closure and this
+   page would stay on "Reading the brand kit…" for ever. */
+const brandResponse = { resolve: null };
+const pendingBrand = new Promise((resolve) => {
+  brandResponse.resolve = resolve;
+});
+const fetchedUrls = [];
+const listPayload = {
+  ok: true,
+  status: 200,
+  text: async () => JSON.stringify({ ok: true, works: [], brandName: 'Harvest Studio' }),
+};
+const { api: hookedClient, runtime: hookedRuntime } = loadClientWithHooks(client, (url) => {
+  fetchedUrls.push(String(url));
+  return String(url).includes('/api/studio/brand') ? pendingBrand : Promise.resolve(listPayload);
+});
+const hookedSlots = [];
+hookedClient.apply({
+  effect: () => {},
+  locale: { register: () => () => {}, bind: () => (key) => key },
+  slots: {
+    inject: (_name, callback) => callback(),
+    register: (spec, component) => {
+      hookedSlots.push({ spec, component });
+      return () => {};
+    },
+  },
+});
+assert.equal(hookedSlots.length, 2, 'the page registers its panel and main entries');
+const hookedPage = hookedSlots[1].component;
+const pageTree = hookedRuntime.render(hookedPage, { t: (key) => hookedClient.__logic.en[key] ?? key, workspace: null });
+const brandTab = findElement(
+  pageTree,
+  (element) => element.type === 'button' && element.children.includes('Brand'),
+);
+assert.ok(brandTab, 'the page has a Brand tab');
+brandTab.props.onClick();
+
+const brandElement = (tree) => findElement(tree, (element) => element.type === hookedClient.__logic.BrandView);
+let liveBrand = brandElement(hookedRuntime.tree());
+assert.ok(liveBrand, 'the Brand view is rendered after the tab is chosen');
+assert.equal(liveBrand.props.status, 'loading', 'the view waits while the request is in flight');
+assert.ok(
+  fetchedUrls.some((url) => /\/api\/studio\/brand$/.test(url)),
+  'the brand route was actually requested',
+);
+
+brandResponse.resolve({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    ok: true,
+    kit: {
+      name: 'Harvest Studio',
+      colors: [
+        { role: 'text', hex: '#1a1a1a' },
+        { role: 'ground', hex: '#ffffff' },
+      ],
+      fonts: { heading: 'Fraunces', body: 'Inter' },
+      tone: 'warm',
+      logo: '',
+    },
+    report: [],
+  }),
+});
+await pendingBrand;
+await new Promise((resolve) => setTimeout(resolve, 0));
+liveBrand = brandElement(hookedRuntime.tree());
+assert.equal(liveBrand.props.status, 'ready', 'the answer is adopted by the live effect closure');
+assert.equal(liveBrand.props.hasKit, true);
+assert.equal(liveBrand.props.draft?.name, 'Harvest Studio');
+assert.deepEqual(
+  liveBrand.props.draft?.colors?.map((color) => color.role),
+  ['text', 'ground'],
+);
+
+/* The form itself, rendered with the adopted props, is the finished state. */
+const adoptedForm = L.BrandView(liveBrand.props);
+assert.ok(findElement(adoptedForm, (element) => element.props?.id === 'stu-brand-name'), 'the form replaces the loading line');
+assert.equal(
+  findElements(
+    adoptedForm,
+    (element) => element.type === 'li' && String(element.props?.className ?? '').includes('stu-pair-'),
+  ).length,
+  1,
+  'the saved kit is already checked against its own contrast gate',
+);
+
+/* The static shape is pinned too, so a future edit cannot quietly put the
+   self-invalidating status back into the dependency list. */
+assert.match(client, /\}, \[view, brandReloadKey\]\);/);
+assert.ok(!/\[view, brandStatus\]/.test(client), 'the brand effect does not depend on the status it sets');
+assert.match(client, /setBrandReloadKey\(\(key\) => key \+ 1\)/, 'Retry bumps the reload key');
+pass('page: the brand fetch is adopted after its own status re-render (living closure)');
 
 process.stdout.write('studio selftest: ok\n');

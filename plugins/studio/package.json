@@ -13,6 +13,7 @@
   "files": [
     "index.js",
     "store.js",
+    "color.js",
     "tools.js",
     "export.js",
     "client.js",

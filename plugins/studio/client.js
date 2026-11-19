@@ -2,24 +2,30 @@
  * Browser half of the Studio.
  *
  * One left-sidebar entry (`sidebar.panellist`, id `studio`) and the page it
- * selects (`main`, key `studio`). Two views over one library:
+ * selects (`main`, key `studio`). Three views over one studio:
  *
  *  - **Home** — the brief composer, a quick-starts row, and the most recent
  *    works. Draft it asks the Workspace service for a new conversation whose
  *    composer already holds the brief; it never sends, so the user still reads
- *    and edits before the studio skill runs in chat.
+ *    and edits before the studio skill runs in chat. A saved brand kit gets a
+ *    chip here, and the drafted prompt asks the studio to follow it.
  *  - **Works** — the library the Host keeps, as a thumbnail grid. A tile with no
  *    thumbnail gets a placeholder; selecting one shows its details with the
  *    artifact path, an in-page preview, PNG/PDF export buttons, and "make one
  *    like this" — another prefilled conversation that reuses the work's visual
  *    language. There is no file-open channel here: the page shows the path and
  *    stops, rather than inventing an opener.
+ *  - **Brand** — the saved kit: name, role-tagged colours, fonts, tone and an
+ *    optional logo. Contrast is checked live against WCAG AA while the form is
+ *    edited, and the Host refuses a save whose text/ground pairs fail, so a kit
+ *    that exists is always readable.
  *
  * The list comes from the Host over the same `/api` channel the other pages use
- * (`GET /api/studio`), never from the filesystem. The client therefore never
- * needs to know where `$DSH_HOME` is, and the plugin's data has one owner. A
- * focus re-read keeps the list current when a work is delivered while the page
- * is open, and a delivered work's preview is served by the same library row.
+ * (`GET /api/studio` and `GET /api/studio/brand`), never from the filesystem.
+ * The client therefore never needs to know where `$DSH_HOME` is, and the
+ * plugin's data has one owner. A focus re-read keeps the list current when a
+ * work is delivered while the page is open, and a delivered work's preview is
+ * served by the same library row.
  *
  * Styling is one injected stylesheet, host theme tokens with per-token
  * fallbacks, so a renamed token degrades instead of going black and light/dark
@@ -95,6 +101,48 @@ window.__ModuleLoader__.load({
       draftUnavailable: "Drafting isn't available here — you can still ask in chat.",
       close: 'Close',
       selectHint: 'Choose a work to see its details.',
+      brand: "Brand",
+      brandHeading: "Your brand kit",
+      brandIntro: "One kit the studio follows in every draft: colors, type and tone.",
+      brandName: "Brand name",
+      brandNamePlaceholder: "e.g. Your Studio",
+      brandColors: "Colors",
+      brandColorsHint: "Text is your writing; the background is the page behind it; primary and accent are your brand colors.",
+      brandRole: "Role",
+      brandHex: "Hex",
+      brandColorPicker: "{role} color",
+      brandAddColor: "Add a color",
+      brandUpToColors: "Up to 8 colors.",
+      brandRemove: "Remove",
+      brandContrast: "Contrast",
+      brandPair: "{role} {hex} on {ground} {groundHex}: {ratio}:1",
+      brandPairOk: "easy to read",
+      brandPairFail: "not enough contrast — try a darker text or a lighter ground.",
+      brandPairAdvisory: "fine for fills and large shapes; use a passing text color for small text",
+      brandPairAdvisoryOk: "also easy to read as text",
+      brandPairAaTitle: "WCAG AA needs 4.5:1 for normal text.",
+      brandNeedPair: "Keep a text and a background color to check contrast.",
+      brandFonts: "Fonts",
+      brandHeadingFont: "Heading font",
+      brandBodyFont: "Body font",
+      brandFontHint: "Name a family the studio's pinned font library already has.",
+      brandTone: "Tone",
+      brandTonePlaceholder: "e.g. warm, plain-spoken, no exclamation marks",
+      brandLogo: "Logo image (optional)",
+      brandLogoHint: "An existing image file. Leave it empty for none — or ask in chat to add one for you.",
+      brandSave: "Save brand kit",
+      brandSaving: "Saving…",
+      brandSaveFailed: "Could not save the brand kit. Try again.",
+      brandSaved: "Brand kit saved. New drafts will follow it.",
+      brandLoading: "Reading the brand kit…",
+      brandLoadFailed: "Could not read the brand kit",
+      brandStarter: "No brand kit saved yet — start from these colors.",
+      brandChip: "Brand: {name}",
+      brandChipTitle: "Every draft follows this kit",
+      rolePrimary: "Primary",
+      roleAccent: "Accent",
+      roleText: "Text",
+      roleGround: "Background",
     };
 
     const CSS = `
@@ -153,7 +201,9 @@ window.__ModuleLoader__.load({
   font: inherit; font-size: 13px; line-height: 1.6;
 }
 .stu-page button:focus-visible, .stu-page a:focus-visible, .stu-page textarea:focus-visible,
-.stu-page iframe:focus-visible, .stu-detail:focus-visible, .stu-dialog:focus-visible {
+.stu-page input:focus-visible, .stu-page select:focus-visible,
+.stu-page iframe:focus-visible, .stu-detail:focus-visible, .stu-dialog:focus-visible,
+.stu-brandtitle:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary, #3b6ef6); outline-offset: 2px;
 }
 .stu-composerfoot {
@@ -291,6 +341,48 @@ window.__ModuleLoader__.load({
   font: inherit; font-size: 12px; cursor: pointer;
 }
 .stu-muted { margin: 0; font-size: 12px; color: var(--dsw-alias-label-tertiary, #9ca3af); }
+.stu-brandform { display: flex; flex-direction: column; gap: 14px; }
+.stu-brandtitle { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.stu-field { display: flex; flex-direction: column; gap: 4px; }
+.stu-fontrow { display: flex; gap: 10px; flex-wrap: wrap; }
+.stu-fontrow .stu-field { flex: 1 1 180px; }
+.stu-input, .stu-select, .stu-area {
+  height: 28px; padding: 0 8px; box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 7px;
+  background: var(--dsw-alias-bg-base, #fff); color: var(--dsw-alias-label-primary, #111827);
+  font: inherit; font-size: 12.5px;
+}
+.stu-area { height: auto; min-height: 60px; padding: 6px 8px; resize: vertical; line-height: 1.5; }
+.stu-swatches { display: flex; flex-direction: column; gap: 6px; }
+.stu-swatch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stu-swatch input[type="color"] {
+  width: 36px; height: 28px; padding: 0; cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 6px;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+.stu-swatchlabel {
+  font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary, #9ca3af);
+}
+.stu-swatchhex {
+  width: 84px; min-width: 84px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; color: var(--dsw-alias-label-tertiary, #9ca3af); user-select: text;
+}
+.stu-pairs { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.stu-pair { margin: 0; font-size: 11.5px; line-height: 1.5; }
+.stu-pair-ok { color: var(--dsw-alias-state-success-primary, #2e7d32); }
+.stu-pair-fail { color: var(--dsw-alias-state-error-primary, #c62828); }
+.stu-pair-note { color: var(--dsw-alias-label-secondary, #6b7280); }
+.stu-alert { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-error-primary, #c62828); }
+.stu-success { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-success-primary, #2e7d32); }
+.stu-brandchip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; margin-right: auto;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 999px;
+  background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
+  font: inherit; font-size: 11px; cursor: pointer;
+  max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stu-brandchip:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08)); }
 `;
 
     /** One stylesheet for the page, removed when the plugin unloads. */
@@ -329,6 +421,178 @@ window.__ModuleLoader__.load({
       return payload;
     }
 
+    /* ── the brand kit ────────────────────────────────────────────────────── */
+
+    /** Fill `{name}`-style placeholders in one locale string. */
+    function format(template, values) {
+      return String(template ?? '').replace(/\{(\w+)\}/g, (match, key) =>
+        values && Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match,
+      );
+    }
+
+    /*
+     * WCAG contrast, mirrored from `store.js`'s `color.js`.
+     *
+     * The page bundle cannot import the Host half's module, so the ~15 lines are
+     * repeated here on purpose. The selftest asserts both halves return the same
+     * ratio for fixed pairs; if the maths drifts, that test fails.
+     */
+    function linearChannel(value) {
+      const channel = value / 255;
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    }
+
+    function contrastRatio(first, second) {
+      const luminance = (hex) => {
+        const match = /^#([0-9a-f]{6})$/i.exec(typeof hex === 'string' ? hex.trim() : '');
+        if (!match) return null;
+        const [r, g, b] = [0, 2, 4].map((at) => linearChannel(Number.parseInt(match[1].slice(at, at + 2), 16)));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const a = luminance(first);
+      const b = luminance(second);
+      if (a === null || b === null) return null;
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+
+    /** The AA threshold for normal text; the Host refuses a save below it. */
+    const AA_NORMAL = 4.5;
+    /** The Host's cap on swatches; the form disables Add rather than let Save refuse. */
+    const MAX_SWATCHES = 8;
+
+    /**
+     * A typed hex colour, normalised: lowercase, a leading `#`, and the
+     * three-digit shorthand expanded so `#abc` and `#AABBCC` both become
+     * `#aabbcc`. Anything else is null, and the caller keeps the user's text
+     * until it parses.
+     * @param {string} text - what the person typed.
+     * @returns {string|null} the six-digit hex, or null.
+     */
+    function normaliseHex(text) {
+      const raw = String(text ?? '')
+        .trim()
+        .toLowerCase();
+      if (!raw) return null;
+      const withHash = raw.startsWith('#') ? raw : `#${raw}`;
+      const short = /^#([0-9a-f]{3})$/.exec(withHash);
+      if (short) return `#${[...short[1]].map((digit) => digit + digit).join('')}`;
+      return /^#[0-9a-f]{6}$/.test(withHash) ? withHash : null;
+    }
+
+    /**
+     * Every non-ground colour against every ground, for the live badges.
+     * Same shape as the Host's report, so the form's badges and a saved kit's
+     * report cannot mean different things.
+     */
+    function contrastReport(colors) {
+      const list = Array.isArray(colors) ? colors.filter((color) => color && typeof color === 'object') : [];
+      const grounds = list.filter((color) => color.role === 'ground');
+      const rows = [];
+      for (const color of list) {
+        if (color.role === 'ground') continue;
+        for (const ground of grounds) {
+          const ratio = contrastRatio(color.hex, ground.hex);
+          if (ratio === null) continue;
+          rows.push({
+            role: color.role,
+            hex: color.hex,
+            groundHex: ground.hex,
+            ratio: Math.round(ratio * 100) / 100,
+            aa: ratio >= AA_NORMAL,
+          });
+        }
+      }
+      return rows;
+    }
+
+    /* swatch data: the hex values a person edits, never CSS paints */
+    const STARTER_SWATCHES = [
+      { role: 'text', hex: '#1a1a1a' },
+      { role: 'ground', hex: '#ffffff' },
+    ];
+    const NEW_SWATCH = { role: 'primary', hex: '#3b6ef6' };
+    /* The native picker needs a valid value while a typed hex is incomplete. */
+    const UNSET_SWATCH = '#000000';
+    /* end swatch data */
+
+    /**
+     * A starter kit the form can open with when none is saved: readable body
+     * text on white, so the first thing the person sees already passes the gate.
+     */
+    function starterKit() {
+      return {
+        name: '',
+        colors: STARTER_SWATCHES.map((swatch) => ({ ...swatch })),
+        fonts: { heading: '', body: '' },
+        tone: '',
+        logo: '',
+      };
+    }
+
+    /** The one route, for both verbs. */
+    function brandUrl() {
+      const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/';
+      return new URL('api/studio/brand', base).toString();
+    }
+
+    /** Ask for JSON and describe a failure as the sentence the Host wrote. */
+    async function requestBrand(fetchImpl, init) {
+      let response;
+      try {
+        response = await fetchImpl(brandUrl(), init);
+      } catch {
+        return { ok: false, error: 'Could not reach the server for the brand kit. Try again.' };
+      }
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch {
+        /* A non-JSON body keeps the HTTP sentence. */
+      }
+      if (!response.ok || payload?.ok === false) {
+        return { ok: false, error: payload?.error ?? `The brand kit request failed (HTTP ${response.status}).` };
+      }
+      return { ok: true, payload };
+    }
+
+    /**
+     * Read the saved kit.
+     * @param {Function} fetchImpl - `fetch`, injected so the flow is testable.
+     * @returns {Promise<{ok: boolean, kit?: object|null, report?: object[], error?: string}>} the outcome.
+     */
+    async function fetchBrand(fetchImpl = fetch) {
+      const result = await requestBrand(fetchImpl, { credentials: 'same-origin', cache: 'no-store' });
+      if (!result.ok) return result;
+      return {
+        ok: true,
+        kit: result.payload?.kit ?? null,
+        report: Array.isArray(result.payload?.report) ? result.payload.report : [],
+      };
+    }
+
+    /**
+     * Save the form's kit. The Host validates and gates it; a refusal is the
+     * bare sentences naming each failing pair, ready to show one per line.
+     * @param {Function} fetchImpl - `fetch`, injected so the flow is testable.
+     * @param {object} kit - the form's draft.
+     * @returns {Promise<{ok: boolean, kit?: object, report?: object[], error?: string}>} the outcome.
+     */
+    async function saveBrand(fetchImpl = fetch, kit) {
+      const result = await requestBrand(fetchImpl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kit }),
+      });
+      if (!result.ok) return result;
+      return {
+        ok: true,
+        kit: result.payload?.kit ?? null,
+        report: Array.isArray(result.payload?.report) ? result.payload.report : [],
+      };
+    }
+
     /* ── drafting a new conversation ──────────────────────────────────────── */
 
     /*
@@ -362,15 +626,31 @@ window.__ModuleLoader__.load({
     };
 
     /**
+     * The one line a draft carries when a brand kit is saved, or '' when none is.
+     *
+     * It names the kit the way the person saved it and never a tool id or a hex
+     * value: the model reads the kit at kickoff through the works tool, and the
+     * person reading the composer sees an ordinary instruction.
+     * @param {string} name - the saved kit's name, if any.
+     * @returns {string} the line, or ''.
+     */
+    function brandPromptLine(name) {
+      const kit = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+      if (!kit) return '';
+      return `Follow my saved brand kit (${kit}).`;
+    }
+
+    /**
      * A delivered brief as a prompt that reaches the studio skill.
      *
      * The user's words sit on their own line with a full stop, so a brief that
      * does not end in punctuation cannot run into the next sentence. The rest
      * says what to do and where the result goes in ordinary language.
      * @param {string} text - what the user typed.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
      * @returns {string} the prompt for the new conversation's composer.
      */
-    function freeBrief(text) {
+    function freeBrief(text, brandName) {
       const brief = String(text ?? '')
         .replace(/\s+/g, ' ')
         .trim();
@@ -378,6 +658,7 @@ window.__ModuleLoader__.load({
       // too: a prompt with an empty task sentence is worse than no prompt.
       if (!brief) return '';
       const sentence = /[.!?]$/.test(brief) ? brief : `${brief}.`;
+      const brand = brandPromptLine(brandName);
       return [
         'Use the studio skill for this.',
         '',
@@ -385,6 +666,7 @@ window.__ModuleLoader__.load({
         '',
         'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.',
         'When the design is ready, save it to my works.',
+        ...(brand ? ['', brand] : []),
         '',
         EDIT_HINT,
       ].join('\n');
@@ -393,9 +675,10 @@ window.__ModuleLoader__.load({
     /**
      * A quick start: the kind of work, the process, and a worked topic line.
      * @param {string} moduleId - deck, web, motion or infographic.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
      * @returns {string} the prompt, or '' for an unknown module.
      */
-    function quickStart(moduleId) {
+    function quickStart(moduleId, brandName) {
       const id = String(moduleId ?? '')
         .trim()
         .toLowerCase();
@@ -410,10 +693,12 @@ window.__ModuleLoader__.load({
         // where the person is about to ask for one.
         process.push('The finished piece arrives as a video in this conversation.');
       }
+      const brand = brandPromptLine(brandName);
       return [
         `Use the studio skill to make ${task}.`,
         '',
         process.join(' '),
+        ...(brand ? ['', brand] : []),
         '',
         TOPIC_EXAMPLE[id],
         '',
@@ -426,13 +711,15 @@ window.__ModuleLoader__.load({
      * named by title and theme rather than by path: the person reading it knows
      * the work by name, and the new conversation can find it in the library.
      * @param {object} work - the row the user selected.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
      * @returns {string} the prompt.
      */
-    function makeLike(work) {
+    function makeLike(work, brandName) {
       const title = typeof work?.title === 'string' && work.title.trim() ? work.title.trim() : 'Untitled work';
       const theme =
         typeof work?.theme === 'string' && work.theme.trim() ? `'${work.theme.trim()}'` : 'not recorded';
       const task = MODULE_TASK[typeof work?.module === 'string' ? work.module.trim() : ''] ?? 'a design';
+      const brand = brandPromptLine(brandName);
       return [
         'Use the studio skill.',
         '',
@@ -440,6 +727,7 @@ window.__ModuleLoader__.load({
         '',
         'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.',
         `When the design is ready, save it to my works as ${task}.`,
+        ...(brand ? ['', brand] : []),
         '',
         'New content: a launch page for our autumn workshops',
         '',
@@ -488,12 +776,13 @@ window.__ModuleLoader__.load({
      * Draft a free brief into a new conversation.
      * @param {object|null} service - the Workspace service.
      * @param {string} brief - what the user typed.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
      * @returns {boolean} whether a conversation was requested.
      */
-    function draftBrief(service, brief) {
+    function draftBrief(service, brief, brandName) {
       const text = typeof brief === 'string' ? brief.trim() : '';
       if (!text) return false;
-      return startSessionFor(service, freeBrief(text));
+      return startSessionFor(service, freeBrief(text, brandName));
     }
 
     /**
@@ -819,7 +1108,7 @@ window.__ModuleLoader__.load({
      * exports, and the path. Errors from these actions render inside the panel,
      * where the buttons are, rather than at the top of the page.
      */
-    function WorkDetail({ work, onClose, onPreview, workspace, canDraft, t }) {
+    function WorkDetail({ work, onClose, onPreview, workspace, canDraft, brandName, t }) {
       const [copyState, setCopyState] = useState('idle');
       const [exporting, setExporting] = useState(null);
       const [actionError, setActionError] = useState(null);
@@ -846,9 +1135,9 @@ window.__ModuleLoader__.load({
 
       const makeLikeNow = useCallback(() => {
         if (!canDraft) return;
-        const result = draftFrom(workspace, makeLike(work), t);
+        const result = draftFrom(workspace, makeLike(work, brandName), t);
         setActionError(result.ok ? null : result);
-      }, [canDraft, workspace, work, t]);
+      }, [canDraft, workspace, work, brandName, t]);
 
       /** Save a fetched blob through a hidden anchor that lives in this tree. */
       const saveDownload = useCallback((blob, filename) => {
@@ -967,6 +1256,262 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /* ── Brand ────────────────────────────────────────────────────────────── */
+
+    /**
+     * The saved kit as a form: name, role-tagged swatches, fonts, tone, logo.
+     *
+     * The draft is controlled by the page, so a save can update it with exactly
+     * what the Host stored and a kit that arrives late still fills the form. The
+     * live badges use the same contrast maths as the Host gate, which is the
+     * point: the person sees the failing pair before they press Save, and the
+     * Host still refuses it if they do.
+     */
+    function BrandView({ draft, onDraft, onSave, status, error, errors, saving, saved, hasKit, onRetry, t }) {
+      const heading = useRef(null);
+      /* This view replaces the page body when its tab is chosen; focusing the
+         heading tells a keyboard or screen-reader user what just appeared. */
+      useEffect(() => {
+        if (status !== 'ready') return;
+        const node = heading.current;
+        if (node && typeof node.focus === 'function') node.focus();
+      }, [status]);
+
+      if (status === 'loading') return h('p', { className: 'stu-empty', role: 'status', 'aria-busy': true }, t('brandLoading'));
+      if (status === 'error') return h(ErrorRow, { message: t('brandLoadFailed'), detail: error, onRetry, t });
+      if (!draft) return h('p', { className: 'stu-empty' }, t('brandLoading'));
+
+      const colors = Array.isArray(draft.colors) ? draft.colors : [];
+      const pairs = contrastReport(colors);
+      const name = String(draft.name ?? '');
+      /* Design review blocked the machine sentence: the starter kit has no name,
+         so Save stays off until the person writes one. */
+      const canSave = !saving && name.trim().length > 0;
+      const atLimit = colors.length >= MAX_SWATCHES;
+      const update = (patch) => onDraft({ ...draft, ...patch });
+      const setColor = (index, patch) =>
+        onDraft({ ...draft, colors: colors.map((color, at) => (at === index ? { ...color, ...patch } : color)) });
+      const removeColor = (index) => onDraft({ ...draft, colors: colors.filter((_, at) => at !== index) });
+      const addColor = () => {
+        const hasPrimary = colors.some((color) => color.role === 'primary');
+        onDraft({ ...draft, colors: [...colors, { ...NEW_SWATCH, role: hasPrimary ? 'accent' : NEW_SWATCH.role }] });
+      };
+      const roleLabel = (role) => t({ primary: 'rolePrimary', accent: 'roleAccent', text: 'roleText', ground: 'roleGround' }[role] ?? 'roleText');
+      const groundName = String(roleLabel('ground') ?? 'ground').toLowerCase();
+      /* Text is gated, so its badge is a verdict. Primary and accent are not:
+         they are usually fills, so their badge is advice and never red. */
+      const pairClass = (pair) => {
+        if (pair.role !== 'text') return 'stu-pair stu-pair-note';
+        return pair.aa ? 'stu-pair stu-pair-ok' : 'stu-pair stu-pair-fail';
+      };
+      const pairVerdict = (pair) => {
+        if (pair.role !== 'text') return pair.aa ? t('brandPairAdvisoryOk') : t('brandPairAdvisory');
+        return pair.aa ? t('brandPairOk') : t('brandPairFail');
+      };
+      const alertLines = Array.isArray(errors) ? errors.filter(Boolean) : [];
+
+      return h(
+        'div',
+        { className: 'stu-brandform' },
+        h('h2', { className: 'stu-brandtitle', tabIndex: -1, ref: heading }, t('brandHeading')),
+        h('p', { className: 'stu-hint' }, t('brandIntro')),
+        hasKit ? null : h('p', { className: 'stu-hint' }, t('brandStarter')),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('label', { className: 'stu-label', htmlFor: 'stu-brand-name' }, t('brandName')),
+          h('input', {
+            id: 'stu-brand-name',
+            className: 'stu-input',
+            type: 'text',
+            maxLength: 80,
+            required: true,
+            'aria-required': 'true',
+            value: name,
+            placeholder: t('brandNamePlaceholder'),
+            onChange: (event) => update({ name: event.target.value }),
+          }),
+        ),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('span', { className: 'stu-label' }, t('brandColors')),
+          h('p', { className: 'stu-hint' }, t('brandColorsHint')),
+          h(
+            'div',
+            { className: 'stu-swatches' },
+            ...colors.map((color, index) =>
+              h(
+                'div',
+                { className: 'stu-swatch', key: `swatch-${index}` },
+                h('input', {
+                  type: 'color',
+                  value: normaliseHex(color.hex) ?? UNSET_SWATCH,
+                  'aria-label': format(t('brandColorPicker'), { role: roleLabel(color.role) }),
+                  onChange: (event) => setColor(index, { hex: event.target.value }),
+                }),
+                h('input', {
+                  type: 'text',
+                  className: 'stu-input stu-swatchhex',
+                  maxLength: 7,
+                  spellCheck: false,
+                  value: color.hex,
+                  'aria-label': `${t('brandHex')} ${index + 1}`,
+                  onChange: (event) => setColor(index, { hex: String(event.target.value).toLowerCase() }),
+                  onBlur: (event) => {
+                    /* A typed value is normalised when the field is left, so
+                       `#abc` becomes the six digits the Host stores. */
+                    const normalised = normaliseHex(event.target.value);
+                    if (normalised) setColor(index, { hex: normalised });
+                  },
+                }),
+                h('label', { className: 'stu-swatchlabel', htmlFor: `stu-brand-role-${index}` }, t('brandRole')),
+                h(
+                  'select',
+                  {
+                    id: `stu-brand-role-${index}`,
+                    className: 'stu-select',
+                    value: color.role,
+                    onChange: (event) => setColor(index, { role: event.target.value }),
+                  },
+                  ...['primary', 'accent', 'text', 'ground'].map((role) =>
+                    h('option', { value: role, key: role }, roleLabel(role)),
+                  ),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'stu-btn',
+                    'aria-label': `${t('brandRemove')} ${index + 1}`,
+                    onClick: () => removeColor(index),
+                  },
+                  t('brandRemove'),
+                ),
+              ),
+            ),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'stu-chip',
+              disabled: atLimit,
+              title: atLimit ? t('brandUpToColors') : undefined,
+              onClick: addColor,
+            },
+            t('brandAddColor'),
+          ),
+          h('p', { className: 'stu-hint' }, t('brandUpToColors')),
+        ),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('span', { className: 'stu-label' }, t('brandContrast')),
+          pairs.length
+            ? h(
+                'ul',
+                { className: 'stu-pairs', role: 'status', 'aria-live': 'polite' },
+                ...pairs.map((pair, index) =>
+                  h(
+                    'li',
+                    { className: pairClass(pair), key: `pair-${index}`, title: t('brandPairAaTitle') },
+                    `${format(t('brandPair'), {
+                      role: roleLabel(pair.role),
+                      hex: pair.hex,
+                      ground: groundName,
+                      groundHex: pair.groundHex,
+                      ratio: pair.ratio.toFixed(1),
+                    })} — ${pairVerdict(pair)}`,
+                  ),
+                ),
+              )
+            : h('p', { className: 'stu-hint', role: 'status', 'aria-live': 'polite' }, t('brandNeedPair')),
+        ),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('span', { className: 'stu-label' }, t('brandFonts')),
+          h(
+            'div',
+            { className: 'stu-fontrow' },
+            h(
+              'div',
+              { className: 'stu-field' },
+              h('label', { className: 'stu-label', htmlFor: 'stu-brand-font-heading' }, t('brandHeadingFont')),
+              h('input', {
+                id: 'stu-brand-font-heading',
+                className: 'stu-input',
+                type: 'text',
+                maxLength: 60,
+                value: draft.fonts?.heading ?? '',
+                onChange: (event) => update({ fonts: { ...draft.fonts, heading: event.target.value } }),
+              }),
+            ),
+            h(
+              'div',
+              { className: 'stu-field' },
+              h('label', { className: 'stu-label', htmlFor: 'stu-brand-font-body' }, t('brandBodyFont')),
+              h('input', {
+                id: 'stu-brand-font-body',
+                className: 'stu-input',
+                type: 'text',
+                maxLength: 60,
+                value: draft.fonts?.body ?? '',
+                onChange: (event) => update({ fonts: { ...draft.fonts, body: event.target.value } }),
+              }),
+            ),
+          ),
+          h('p', { className: 'stu-hint' }, t('brandFontHint')),
+        ),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('label', { className: 'stu-label', htmlFor: 'stu-brand-tone' }, t('brandTone')),
+          h('textarea', {
+            id: 'stu-brand-tone',
+            className: 'stu-area',
+            rows: 3,
+            maxLength: 400,
+            placeholder: t('brandTonePlaceholder'),
+            value: draft.tone ?? '',
+            onChange: (event) => update({ tone: event.target.value }),
+          }),
+        ),
+        h(
+          'div',
+          { className: 'stu-field' },
+          h('label', { className: 'stu-label', htmlFor: 'stu-brand-logo' }, t('brandLogo')),
+          h('input', {
+            id: 'stu-brand-logo',
+            className: 'stu-input',
+            type: 'text',
+            value: draft.logo ?? '',
+            onChange: (event) => update({ logo: event.target.value }),
+          }),
+          h('p', { className: 'stu-hint' }, t('brandLogoHint')),
+        ),
+        ...alertLines.map((line, index) => h('p', { className: 'stu-alert', role: 'alert', key: `alert-${index}` }, line)),
+        saved ? h('p', { className: 'stu-success', role: 'status' }, t('brandSaved')) : null,
+        saving ? h('p', { className: 'stu-note', role: 'status', 'aria-live': 'polite' }, t('brandSaving')) : null,
+        h(
+          'div',
+          { className: 'stu-composerfoot' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'stu-primary',
+              disabled: !canSave,
+              'aria-busy': Boolean(saving),
+              onClick: () => onSave(draft),
+            },
+            saving ? t('brandSaving') : t('brandSave'),
+          ),
+        ),
+      );
+    }
+
     /* ── Home ─────────────────────────────────────────────────────────────── */
 
     /**
@@ -986,6 +1531,8 @@ window.__ModuleLoader__.load({
       onRetry,
       onOpenWork,
       onSeeAll,
+      brandName,
+      onBrand,
       t,
     }) {
       const recents = recentWorks(works);
@@ -996,6 +1543,13 @@ window.__ModuleLoader__.load({
         h(
           'section',
           { className: 'stu-card' },
+          brandName
+            ? h(
+                'button',
+                { type: 'button', className: 'stu-brandchip', title: t('brandChipTitle'), onClick: onBrand },
+                format(t('brandChip'), { name: brandName }),
+              )
+            : null,
           h('label', { className: 'stu-label', htmlFor: 'stu-brief' }, t('brief')),
           h('textarea', {
             id: 'stu-brief',
@@ -1076,7 +1630,7 @@ window.__ModuleLoader__.load({
 
     /* ── Works ────────────────────────────────────────────────────────────── */
 
-    function WorksView({ works, status, error, selected, onSelect, onClose, onPreview, workspace, canDraft, onRetry, t }) {
+    function WorksView({ works, status, error, selected, onSelect, onClose, onPreview, workspace, canDraft, brandName, onRetry, t }) {
       const current = works.find((work) => work.id === selected) ?? null;
       if (status === 'error') return h(ErrorRow, { message: t('loadFailed'), detail: error, onRetry, t });
       if (status === 'loading') return h('p', { className: 'stu-empty', role: 'status', 'aria-busy': true }, t('loading'));
@@ -1095,7 +1649,7 @@ window.__ModuleLoader__.load({
         /* The selected work leads: the panel is where focus lands, so it sits
            above the grid rather than below a wall of tiles. */
         current
-          ? h(WorkDetail, { key: current.id, work: current, onClose, onPreview, workspace, canDraft, t })
+          ? h(WorkDetail, { key: current.id, work: current, onClose, onPreview, workspace, canDraft, brandName, t })
           : h('p', { className: 'stu-hint' }, t('selectHint')),
         h(
           'div',
@@ -1125,17 +1679,29 @@ window.__ModuleLoader__.load({
       const [brief, setBrief] = useState('');
       const [draftError, setDraftError] = useState(null);
       const [previewing, setPreviewing] = useState(null);
+      const [brandName, setBrandName] = useState(null);
+      const [brand, setBrand] = useState(null);
+      const [brandStatus, setBrandStatus] = useState('idle');
+      const [brandReloadKey, setBrandReloadKey] = useState(0);
+      const [brandError, setBrandError] = useState(null);
+      const [brandDraft, setBrandDraft] = useState(null);
+      const [brandSaving, setBrandSaving] = useState(false);
+      const [brandSaveError, setBrandSaveError] = useState(null);
+      const [brandSaved, setBrandSaved] = useState(false);
 
       /* One read of the library, then a quiet re-read when the window comes
          back: a work delivered in chat while this page sits open appears
          without a remount. The quiet path never shows the list as loading and
-         never replaces what is already on screen with an error. */
+         never replaces what is already on screen with an error. The payload's
+         brandName is enough for Home's chip and the draft prompts; the full kit
+         is read only when the Brand view opens. */
       useEffect(() => {
         let alive = true;
         const read = () => call('api/studio');
         const adopt = (payload) => {
           if (!alive) return;
           setWorks(Array.isArray(payload?.works) ? payload.works : []);
+          setBrandName(typeof payload?.brandName === 'string' && payload.brandName ? payload.brandName : null);
           setError(null);
           setStatus('ready');
         };
@@ -1167,7 +1733,46 @@ window.__ModuleLoader__.load({
         };
       }, [reloadKey]);
 
+      /* The kit is read every time Brand is opened (cheap, one small JSON) and
+         again when Retry bumps the key. The deps deliberately leave out
+         `brandStatus`: the effect sets that status itself, and depending on it
+         would re-run the effect — cleaning up the fetch it just started — as
+         soon as the status changed, so the answer would be discarded and the
+         view would sit on "Reading…" for ever. This mirrors the works list's
+         reload-key pattern. */
+      useEffect(() => {
+        if (view !== 'brand') return undefined;
+        let alive = true;
+        setBrandStatus('loading');
+        fetchBrand(fetch).then(
+          (result) => {
+            if (!alive) return;
+            if (!result.ok) {
+              setBrandError(result.error ?? null);
+              setBrandStatus('error');
+              return;
+            }
+            setBrand({ kit: result.kit, report: result.report });
+            setBrandDraft(result.kit ?? starterKit());
+            setBrandError(null);
+            setBrandStatus('ready');
+          },
+          (cause) => {
+            if (!alive) return;
+            setBrandError(String(cause?.message ?? cause));
+            setBrandStatus('error');
+          },
+        );
+        return () => {
+          alive = false;
+        };
+      }, [view, brandReloadKey]);
+
       const retry = useCallback(() => setReloadKey((key) => key + 1), []);
+      const retryBrand = useCallback(() => {
+        setBrandError(null);
+        setBrandReloadKey((key) => key + 1);
+      }, []);
       const openWork = useCallback((work) => {
         setSelected(work.id);
         setView('works');
@@ -1176,15 +1781,49 @@ window.__ModuleLoader__.load({
 
       /* Every "draft" here asks the Workspace service for a prefilled
          conversation. Nothing is sent, and a refusal is shown where the user
-         is looking rather than replacing the page. The work detail runs its
-         own copy of this for Make one like this, so that error stays in the
-         panel with the button. */
+         is looking rather than replacing the page. A saved brand kit adds one
+         plain line to each prompt, naming the kit and nothing technical. The
+         work detail runs its own copy of this for Make one like this, so that
+         error stays in the panel with the button. */
       const report = useCallback((result) => setDraftError(result.ok ? null : result), []);
       const draftNow = useCallback(() => {
         if (typeof brief !== 'string' || !brief.trim()) return;
-        report(draftFrom(workspace, freeBrief(brief), t));
-      }, [workspace, brief, t, report]);
-      const quick = useCallback((module) => report(draftFrom(workspace, quickStart(module), t)), [workspace, t, report]);
+        report(draftFrom(workspace, freeBrief(brief, brandName), t));
+      }, [workspace, brief, brandName, t, report]);
+      const quick = useCallback(
+        (module) => report(draftFrom(workspace, quickStart(module, brandName), t)),
+        [workspace, brandName, t, report],
+      );
+      const editBrand = useCallback((next) => {
+        setBrandDraft(next);
+        setBrandSaved(false);
+        setBrandSaveError(null);
+      }, []);
+      const saveKit = useCallback(() => {
+        if (!brandDraft || brandSaving) return;
+        setBrandSaving(true);
+        setBrandSaved(false);
+        setBrandSaveError(null);
+        saveBrand(fetch, brandDraft).then(
+          (result) => {
+            setBrandSaving(false);
+            if (!result.ok) {
+              setBrandSaveError(result.error ?? t('brandSaveFailed'));
+              return;
+            }
+            setBrand({ kit: result.kit, report: result.report });
+            if (result.kit) {
+              setBrandDraft(result.kit);
+              setBrandName(result.kit.name);
+            }
+            setBrandSaved(true);
+          },
+          (cause) => {
+            setBrandSaving(false);
+            setBrandSaveError(String(cause?.message ?? cause));
+          },
+        );
+      }, [brandDraft, brandSaving, t]);
       const openPreview = useCallback((work) => setPreviewing(work.id), []);
       const closePreview = useCallback(() => setPreviewing(null), []);
 
@@ -1208,6 +1847,7 @@ window.__ModuleLoader__.load({
             t('works'),
             works.length ? h('span', { className: 'stu-count' }, String(works.length)) : null,
           ),
+          h('button', { type: 'button', 'aria-pressed': view === 'brand', onClick: () => setView('brand') }, t('brand')),
         ),
       );
       const body = h(
@@ -1226,21 +1866,38 @@ window.__ModuleLoader__.load({
               onRetry: retry,
               onOpenWork: openWork,
               onSeeAll: () => setView('works'),
+              brandName,
+              onBrand: () => setView('brand'),
               t,
             })
-          : h(WorksView, {
-              works,
-              status,
-              error,
-              selected,
-              onSelect: openWork,
-              onClose: closeWork,
-              onPreview: openPreview,
-              workspace,
-              canDraft: Boolean(workspace),
-              onRetry: retry,
-              t,
-            }),
+          : view === 'brand'
+            ? h(BrandView, {
+                draft: brandDraft,
+                onDraft: editBrand,
+                onSave: saveKit,
+                status: brandStatus,
+                error: brandError,
+                errors: brandSaveError ? String(brandSaveError).split('\n').filter(Boolean) : [],
+                saving: brandSaving,
+                saved: brandSaved,
+                hasKit: Boolean(brand?.kit),
+                onRetry: retryBrand,
+                t,
+              })
+            : h(WorksView, {
+                works,
+                status,
+                error,
+                selected,
+                onSelect: openWork,
+                onClose: closeWork,
+                onPreview: openPreview,
+                workspace,
+                canDraft: Boolean(workspace),
+                brandName,
+                onRetry: retry,
+                t,
+              }),
       );
 
       return h(
@@ -1303,9 +1960,11 @@ window.__ModuleLoader__.load({
         moduleName,
         formatDay,
         en,
+        format,
         freeBrief,
         quickStart,
         makeLike,
+        brandPromptLine,
         startSessionFor,
         draftBrief,
         draftFrom,
@@ -1316,8 +1975,15 @@ window.__ModuleLoader__.load({
         filenameFromDisposition,
         downloadExport,
         probePreview,
+        contrastRatio,
+        contrastReport,
+        normaliseHex,
+        starterKit,
+        fetchBrand,
+        saveBrand,
         PreviewBody,
         PreviewOverlay,
+        BrandView,
         HomeView,
         WorkDetail,
         ErrorRow,

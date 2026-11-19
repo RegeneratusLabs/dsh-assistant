@@ -8,19 +8,23 @@
  * means the owner cookie, Host/Origin fence and ownership check run before any
  * handler, exactly as they do for the other pages.
  *
- * There is one tool and four routes:
+ * There is one tool and five routes:
  *
- *  - `studio_library` — the model registers a delivered file at delivery time.
- *  - `GET /api/studio` — the page's list.
+ *  - `studio_library` — the model registers a delivered file at delivery time,
+ *    and reads or saves the brand kit.
+ *  - `GET /api/studio` — the page's list, plus the saved kit's name.
+ *  - `GET|POST /api/studio/brand` — the page reads the kit for its form and
+ *    saves a validated one.
  *  - `GET /api/studio/thumb` — one thumbnail file from `studio/thumbs/`.
  *  - `GET /api/studio/preview` — one work's HTML, for the page's overlay.
  *  - `GET /api/studio/export` — the work rendered to PNG or PDF for download.
  *
  * Everything the plugin reads or writes lives under `$DSH_HOME/studio`:
- * `library.json`, `thumbs/` and the transient `exports/`. The delivered artifact
- * is only ever a path in a row, which is what keeps this plugin out of the
- * user's project directories; the preview and export routes resolve that path
- * from the row a request's id names, never from the request itself.
+ * `library.json`, `brand.json`, `thumbs/` and the transient `exports/`. The
+ * delivered artifact is only ever a path in a row, which is what keeps this
+ * plugin out of the user's project directories; the preview and export routes
+ * resolve that path from the row a request's id names, never from the request
+ * itself.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,6 +50,16 @@ function json(data, status = 200) {
 
 function fail(status, message, code = 'error') {
   return json({ ok: false, code, error: message }, status);
+}
+
+/** A route body: JSON only, and a missing or malformed body is its own sentence. */
+async function readJsonBody(request) {
+  try {
+    const body = await request.json();
+    return body && typeof body === 'object' ? body : {};
+  } catch {
+    throw new StudioError('the request body is not JSON', 'invalid_body');
+  }
 }
 
 /** This process's DSH home; real deployments set `DSH_HOME`, local runs may not. */
@@ -142,7 +156,38 @@ export async function apply(ctx, config) {
     path: '/api/studio',
     methods: ['GET'],
     requestBody: 'buffered',
-    fetch: guard(async () => json({ ok: true, works: store.listWorks() })),
+    fetch: guard(async () => json({ ok: true, works: store.listWorks(), brandName: savedBrandName() })),
+  });
+
+  /**
+   * The saved kit's name, or null.
+   *
+   * The list must not fail because a hand-edited brand file is unreadable: the
+   * page's works grid is still the point, and Home's chip is a convenience.
+   */
+  function savedBrandName() {
+    try {
+      return store.getBrand().kit?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /* One route for both verbs: the connection registry keys an exact route by
+     path, so a path may be registered once with the methods it serves. */
+  const brandRoute = await ctx.connection.fetch.register({
+    path: '/api/studio/brand',
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: guard(async (request) => {
+      if (request.method === 'POST') {
+        const body = await readJsonBody(request);
+        const saved = store.saveBrand(body.kit ?? body);
+        return json({ ok: true, kit: saved.kit, report: saved.report });
+      }
+      const brand = store.getBrand();
+      return json({ ok: true, kit: brand.kit, report: brand.report });
+    }),
   });
 
   const thumbsRoute = await ctx.connection.fetch.register({
@@ -169,6 +214,7 @@ export async function apply(ctx, config) {
   ctx.effect(
     () => () => {
       void listRoute();
+      void brandRoute();
       void thumbsRoute();
       void previewRoute();
       void exportRoute();

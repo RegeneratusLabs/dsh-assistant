@@ -75,6 +75,8 @@ None of the three blocks you: no records, keep going; if a script reports "file 
 Python playwright installed the health check skips itself and prints the install command. A user preference has a scope of application — when it is
 written as "only for a certain kind of material", do not let it leak into being the default for every design. How the machinery works: `references/evolution.md`.
 
+At kickoff, if this user may have a saved brand kit, call the works tool's brand action and let it steer colors and type — a saved kit has already passed its own contrast gate, so it is safe to apply as-is.
+
 ## Routing: pick the module first, then read the module manual
 
 | Task | Module manual |
