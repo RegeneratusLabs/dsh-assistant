@@ -8,7 +8,7 @@
  * means the owner cookie, Host/Origin fence and ownership check run before any
  * handler, exactly as they do for the other pages.
  *
- * There is one tool and five routes:
+ * There is one tool and six routes:
  *
  *  - `studio_library` — the model registers a delivered file at delivery time,
  *    and reads or saves the brand kit.
@@ -16,6 +16,8 @@
  *  - `GET|POST /api/studio/brand` — the page reads the kit for its form and
  *    saves a validated one.
  *  - `GET /api/studio/thumb` — one thumbnail file from `studio/thumbs/`.
+ *  - `GET /api/studio/specimen` — one pinned sheet from the skill's specimen
+ *    library, for the Templates gallery's cards.
  *  - `GET /api/studio/preview` — one work's HTML, for the page's overlay.
  *  - `GET /api/studio/export` — the work rendered to PNG or PDF for download.
  *
@@ -32,6 +34,7 @@ import path from 'node:path';
 
 import { exportResponse, previewResponse, resolveChrome } from './export.js';
 import { openStore, StudioError } from './store.js';
+import { specimenResponse } from './specimens.js';
 import { buildTools } from './tools.js';
 
 export const name = 'dsh-studio';
@@ -197,6 +200,15 @@ export async function apply(ctx, config) {
     fetch: guard(async (request) => thumbResponse(store, request)),
   });
 
+  /* The gallery's images are pinned in `specimens.js`; the route validates a
+     name against that list, never against the directory it reads. */
+  const specimensRoute = await ctx.connection.fetch.register({
+    path: '/api/studio/specimen',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    fetch: guard(async (request) => specimenResponse(request)),
+  });
+
   const previewRoute = await ctx.connection.fetch.register({
     path: '/api/studio/preview',
     methods: ['GET'],
@@ -216,6 +228,7 @@ export async function apply(ctx, config) {
       void listRoute();
       void brandRoute();
       void thumbsRoute();
+      void specimensRoute();
       void previewRoute();
       void exportRoute();
     },

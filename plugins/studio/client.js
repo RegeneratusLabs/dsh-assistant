@@ -2,7 +2,7 @@
  * Browser half of the Studio.
  *
  * One left-sidebar entry (`sidebar.panellist`, id `studio`) and the page it
- * selects (`main`, key `studio`). Three views over one studio:
+ * selects (`main`, key `studio`). Four views over one studio:
  *
  *  - **Home** — the brief composer, a quick-starts row, and the most recent
  *    works. Draft it asks the Workspace service for a new conversation whose
@@ -15,6 +15,11 @@
  *    like this" — another prefilled conversation that reuses the work's visual
  *    language. There is no file-open channel here: the page shows the path and
  *    stops, rather than inventing an opener.
+ *  - **Templates** — the gallery: six kinds of finished work, each with one
+ *    pinned specimen sheet and a Try it button that opens a prefilled
+ *    conversation, plus three multi-output workflows where one brief ends in
+ *    several pieces that share a theme. This is the preview Home's quick starts
+ *    point at.
  *  - **Brand** — the saved kit: name, role-tagged colours, fonts, tone and an
  *    optional logo. Contrast is checked live against WCAG AA while the form is
  *    edited, and the Host refuses a save whose text/ground pairs fail, so a kit
@@ -71,6 +76,31 @@ window.__ModuleLoader__.load({
       quickWeb: 'A landing page',
       quickMotion: 'A motion loop',
       quickInfographic: 'An infographic',
+      seeTemplates: 'See all templates',
+      templates: 'Templates',
+      templatesIntro: 'Start from a finished kind of work, or a workflow that makes several pieces in one theme.',
+      workflows: 'Workflows',
+      workflowsIntro: 'One brief that ends in more than one piece, all in the same design language.',
+      tryIt: 'Try it',
+      tplPoster: 'Poster',
+      tplPosterBody: 'One strong visual, with a short line of content.',
+      tplSocial: 'Social set',
+      tplSocialBody: 'A feed card, a share card and a wide header in one theme.',
+      tplWebsite: 'One-page website',
+      tplWebsiteBody: 'A single page that tells one story.',
+      tplDeck: 'Deck',
+      tplDeckBody: 'Slides for a talk, a pitch or a review.',
+      tplMotion: 'Motion loop',
+      tplMotionBody: 'A short animation that loops, delivered as a video.',
+      tplInfographic: 'Infographic',
+      tplInfographicBody: 'One long image that explains something clearly.',
+      wfThreeOutputs: 'One brief, three outputs',
+      wfThreeOutputsBody: 'A poster, a social set and a one-page website, all in one design language.',
+      wfCoverMatrix: 'One message, three covers',
+      wfCoverMatrixBody: 'One set of key words re-cut to three shapes.',
+      wfDeckArticle: 'From a deck to an article',
+      wfDeckArticleBody: 'Turn a deck you already have into a written article page.',
+      specimenFallback: 'Specimen image unavailable',
       recent: 'Recent works',
       seeAll: 'See all works',
       loading: 'Reading the works library…',
@@ -233,6 +263,25 @@ window.__ModuleLoader__.load({
 .stu-link:hover { text-decoration: underline; }
 .stu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
 .stu-recents { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.stu-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 14px; }
+.stu-tpl { padding: 0; overflow: hidden; gap: 0; }
+.stu-shot {
+  display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2, rgba(127,127,127,.10));
+}
+.stu-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stu-tplbody { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px 12px; }
+.stu-tplbody h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+.stu-tplbody p {
+  margin: 0; font-size: 11.5px; line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-tplbody .stu-btn { align-self: flex-start; margin-top: 3px; }
+.stu-workflows { padding-top: 16px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); }
+.stu-workflows h2 {
+  font-size: 13px; letter-spacing: .08em;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
 .stu-tile {
   display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 9px;
@@ -299,6 +348,11 @@ window.__ModuleLoader__.load({
 .stu-btn:disabled:hover { background: transparent; }
 .stu-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 9px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); }
 .stu-actions .stu-primary { height: 26px; padding: 0 12px; font-size: 11.5px; }
+.stu-tplbody .stu-try {
+  background: var(--dsw-alias-brand-primary, #3b6ef6);
+  border-color: transparent; color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+.stu-tplbody .stu-try:hover:not(:disabled) { filter: brightness(1.06); }
 .stu-download {
   display: inline-flex; align-items: center; box-sizing: border-box;
   text-decoration: none; line-height: 1;
@@ -606,6 +660,10 @@ window.__ModuleLoader__.load({
     /** The last line of every prompt: the draft is editable, nothing is sent yet. */
     const EDIT_HINT = 'This is a starting point — edit it before sending.';
 
+    /** The gate, in one line: every prompt carries it, so the process never drifts. */
+    const STUDIO_PROCESS =
+      'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.';
+
     /** A worked example, not a placeholder: the reader overwrites the words. */
     const TOPIC_EXAMPLE = {
       deck: 'Topic: a deck for our quarterly offsite',
@@ -664,7 +722,7 @@ window.__ModuleLoader__.load({
         '',
         `The design task is: ${sentence}`,
         '',
-        'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.',
+        STUDIO_PROCESS,
         'When the design is ready, save it to my works.',
         ...(brand ? ['', brand] : []),
         '',
@@ -685,7 +743,7 @@ window.__ModuleLoader__.load({
       const task = MODULE_TASK[id];
       if (!task) return '';
       const process = [
-        'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.',
+        STUDIO_PROCESS,
         'When the design is ready, save it to my works.',
       ];
       if (id === 'motion') {
@@ -725,11 +783,159 @@ window.__ModuleLoader__.load({
         '',
         `Find the work titled '${title}' in my works library (theme: ${theme}), read its file, and reuse its visual language.`,
         '',
-        'Follow the studio process: offer three directions first, wait for me to pick one, then execute that direction.',
+        STUDIO_PROCESS,
         `When the design is ready, save it to my works as ${task}.`,
         ...(brand ? ['', brand] : []),
         '',
         'New content: a launch page for our autumn workshops',
+        '',
+        EDIT_HINT,
+      ].join('\n');
+    }
+
+    /* ── the template gallery ─────────────────────────────────────────────── */
+
+    /*
+     * Six kinds of finished work and three multi-output workflows. Each card
+     * pins one specimen sheet from the skill's curated library and one prompt
+     * builder; Try it opens the built prompt through the same `startSession`
+     * path as Draft it and never sends.
+     *
+     * The Host's allowlist lives in `specimens.js`. The page bundle cannot
+     * import the Host's module, so the pins below are the browser half's copy;
+     * the selftest asserts the two lists are equal, which keeps the page from
+     * asking for a name the route would refuse.
+     */
+    const SPECIMENS = {
+      poster: 'en/09-tanaka-geometric-poster.jpg',
+      social: 'en/06-trading-cards.jpg',
+      website: 'en/12-warm-editorial.jpg',
+      deck: 'en/01-neo-swiss-billboard.jpg',
+      motion: 'en/09-pixel-side-scroller.jpg',
+      infographic: 'en/02-explanation-graphics.jpg',
+      threeOutputs: 'en/07-feed-waterfall.jpg',
+      coverMatrix: 'en/18-humanist-rounded-cards.jpg',
+      deckArticle: 'en/17-editorial-longform.jpg',
+    };
+
+    /** The six template cards, in the order the page shows them. */
+    const TEMPLATE_CARDS = [
+      { id: 'poster', title: 'tplPoster', body: 'tplPosterBody', specimen: SPECIMENS.poster },
+      { id: 'social', title: 'tplSocial', body: 'tplSocialBody', specimen: SPECIMENS.social },
+      { id: 'website', title: 'tplWebsite', body: 'tplWebsiteBody', specimen: SPECIMENS.website },
+      { id: 'deck', title: 'tplDeck', body: 'tplDeckBody', specimen: SPECIMENS.deck },
+      { id: 'motion', title: 'tplMotion', body: 'tplMotionBody', specimen: SPECIMENS.motion },
+      { id: 'infographic', title: 'tplInfographic', body: 'tplInfographicBody', specimen: SPECIMENS.infographic },
+    ];
+
+    /** The three workflows, shown in their own section below the templates. */
+    const WORKFLOW_CARDS = [
+      { id: 'threeOutputs', title: 'wfThreeOutputs', body: 'wfThreeOutputsBody', specimen: SPECIMENS.threeOutputs },
+      { id: 'coverMatrix', title: 'wfCoverMatrix', body: 'wfCoverMatrixBody', specimen: SPECIMENS.coverMatrix },
+      { id: 'deckArticle', title: 'wfDeckArticle', body: 'wfDeckArticleBody', specimen: SPECIMENS.deckArticle },
+    ];
+
+    /** What each template makes, and the worked example the person overwrites. */
+    const TEMPLATE_PROMPTS = {
+      poster: {
+        task: 'a poster built around one strong visual',
+        fill: ['Topic: our harvest fair', 'Key line: Saturday 9am to 2pm, at the community hall'],
+      },
+      social: {
+        task: 'a social set in one theme: a tall feed card, a square share card and a wide header',
+        fill: ['Topic: our autumn workshop series'],
+      },
+      website: {
+        task: 'a one-page website that tells one story',
+        fill: ['Subject: our community garden', 'Audience: neighbours who might join'],
+      },
+      deck: {
+        task: 'a deck',
+        fill: ['Topic: our quarterly offsite', 'Length: around 10 slides'],
+      },
+      motion: {
+        task: 'a motion loop',
+        fill: ['Topic: a short loop announcing our spring sale'],
+        note: 'The finished piece arrives as a video in this conversation.',
+      },
+      infographic: {
+        task: 'an infographic that explains one thing clearly',
+        fill: ['Explain: where our water goes'],
+      },
+    };
+
+    /** What each workflow makes, the one-theme rule, and its worked example. */
+    const WORKFLOW_PROMPTS = {
+      threeOutputs: {
+        task: 'three pieces from one brief: a poster, a social set and a one-page website',
+        rules: ['The theme must be identical across the three pieces.'],
+        fill: ['Subject: our harvest festival'],
+      },
+      coverMatrix: {
+        task: 'a set of covers in one theme: a wide header, a square share card and a feed cover',
+        rules: ['Keep one theme and one set of key words across all three pieces.'],
+        fill: ['Content: our winter programme'],
+      },
+      deckArticle: {
+        task: 'a written article page from one of my decks',
+        rules: ['Find the deck by the title I name in my works library, read it, and turn it into a written article page.'],
+        fill: ['Deck: our offsite deck'],
+        note: "If you can't find it, ask me which deck.",
+      },
+    };
+
+    /** A result may be several pieces; the save line says so in the person's words. */
+    const SAVE_EACH = 'Save each piece to my works when it is ready.';
+
+    const hasKey = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+    /**
+     * A template prompt: what to make, the process, where it goes, a worked
+     * example the person overwrites, and the edit hint. A saved kit adds one
+     * paragraph and nothing else.
+     * @param {string} id - one of the six template ids.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
+     * @returns {string} the prompt, or '' for an unknown id.
+     */
+    function templateBrief(id, brandName) {
+      const key = String(id ?? '').trim();
+      const entry = hasKey(TEMPLATE_PROMPTS, key) ? TEMPLATE_PROMPTS[key] : null;
+      if (!entry) return '';
+      const brand = brandPromptLine(brandName);
+      const process = [STUDIO_PROCESS, SAVE_EACH];
+      if (entry.note) process.push(entry.note);
+      return [
+        `Use the studio skill to make ${entry.task}.`,
+        '',
+        process.join(' '),
+        ...(brand ? ['', brand] : []),
+        '',
+        ...entry.fill,
+        '',
+        EDIT_HINT,
+      ].join('\n');
+    }
+
+    /**
+     * A workflow prompt: several pieces from one brief, the shared-theme rule
+     * stated plainly, a worked example, and the edit hint.
+     * @param {string} id - one of the three workflow ids.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
+     * @returns {string} the prompt, or '' for an unknown id.
+     */
+    function workflowBrief(id, brandName) {
+      const key = String(id ?? '').trim();
+      const entry = hasKey(WORKFLOW_PROMPTS, key) ? WORKFLOW_PROMPTS[key] : null;
+      if (!entry) return '';
+      const brand = brandPromptLine(brandName);
+      return [
+        `Use the studio skill to make ${entry.task}.`,
+        '',
+        [STUDIO_PROCESS, ...entry.rules, SAVE_EACH].join(' '),
+        ...(brand ? ['', brand] : []),
+        '',
+        ...entry.fill,
+        ...(entry.note ? ['', entry.note] : []),
         '',
         EDIT_HINT,
       ].join('\n');
@@ -887,6 +1093,14 @@ window.__ModuleLoader__.load({
       return new URL(`api/studio/thumb?name=${encodeURIComponent(name)}`, base).toString();
     }
 
+    /** The Host's specimen route for one pinned sheet, or null for no name. */
+    function specimenUrl(name) {
+      const file = typeof name === 'string' ? name.trim() : '';
+      if (!file) return null;
+      const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/';
+      return new URL(`api/studio/specimen?name=${encodeURIComponent(file)}`, base).toString();
+    }
+
     /** Whether this work's artifact is the kind the preview and export routes serve. */
     function isHtmlPath(value) {
       return typeof value === 'string' && value.toLowerCase().endsWith('.html');
@@ -938,29 +1152,122 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** The picture placeholder a work without a thumbnail, or a missing specimen, shows. */
+    function PictureGlyph() {
+      return h(
+        'svg',
+        { width: 26, height: 26, viewBox: '0 0 24 24', fill: 'none' },
+        h('rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 2.5, stroke: 'currentColor', strokeWidth: 1.2 }),
+        h('path', {
+          d: 'M3.4 16.2 9 10.8l4.2 4.1 2.7-2.6 4.7 4.5',
+          stroke: 'currentColor',
+          strokeWidth: 1.2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+        h('circle', { cx: 8.2, cy: 8.6, r: 1.3, stroke: 'currentColor', strokeWidth: 1.2 }),
+      );
+    }
+
     function Thumb({ work }) {
       const src = thumbUrl(work);
-      if (src) return h('span', { className: 'stu-thumb' }, h('img', { src, alt: '', loading: 'lazy' }));
       return h(
         'span',
         { className: 'stu-thumb' },
-        h(
+        src
+          ? h('img', { src, alt: '', loading: 'lazy' })
+          : h('span', { className: 'stu-thumbph', 'aria-hidden': 'true' }, h(PictureGlyph)),
+      );
+    }
+
+    /**
+     * One specimen sheet from the Host's allowlisted route.
+     *
+     * If the image cannot load — the plugin was installed without the skill
+     * assets, or the pinned file was removed — the card falls back to the same
+     * placeholder a work without a thumbnail uses, rather than a broken-image
+     * icon.
+     */
+    function Specimen({ name, t }) {
+      const [failed, setFailed] = useState(false);
+      const src = specimenUrl(name);
+      if (!src || failed) {
+        return h(
           'span',
-          { className: 'stu-thumbph', 'aria-hidden': 'true' },
+          { className: 'stu-thumbph', role: 'img', 'aria-label': t('specimenFallback') },
+          h(PictureGlyph),
+        );
+      }
+      return h('img', { src, alt: '', loading: 'lazy', onError: () => setFailed(true) });
+    }
+
+    /**
+     * One gallery card: a specimen, a plain title and description, and Try it.
+     * Try it only opens a prefilled conversation; the page fills the composer
+     * and the person still reads and sends.
+     */
+    function GalleryCard({ card, canDraft, onTry, t }) {
+      const titleId = `stu-tpl-title-${card.id}`;
+      return h(
+        'article',
+        { className: 'stu-card stu-tpl', 'aria-labelledby': titleId },
+        h('span', { className: 'stu-shot' }, h(Specimen, { name: card.specimen, t })),
+        h(
+          'div',
+          { className: 'stu-tplbody' },
+          h('h3', { id: titleId }, t(card.title)),
+          h('p', null, t(card.body)),
           h(
-            'svg',
-            { width: 26, height: 26, viewBox: '0 0 24 24', fill: 'none' },
-            h('rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 2.5, stroke: 'currentColor', strokeWidth: 1.2 }),
-            h('path', {
-              d: 'M3.4 16.2 9 10.8l4.2 4.1 2.7-2.6 4.7 4.5',
-              stroke: 'currentColor',
-              strokeWidth: 1.2,
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-            }),
-            h('circle', { cx: 8.2, cy: 8.6, r: 1.3, stroke: 'currentColor', strokeWidth: 1.2 }),
+            'button',
+            {
+              type: 'button',
+              className: 'stu-btn stu-primary stu-try',
+              'aria-label': `${t('tryIt')}: ${t(card.title)}`,
+              disabled: !canDraft,
+              title: canDraft ? undefined : t('draftUnavailable'),
+              onClick: () => onTry(card.id),
+            },
+            t('tryIt'),
           ),
         ),
+      );
+    }
+
+    /**
+     * The Templates view: the six single-piece kinds, then the three
+     * multi-output workflows in their own bordered section. Everything here is
+     * a prompt builder and a pinned image; the Host serves the images, and the
+     * conversation is the same prefilled draft the rest of the page opens.
+     */
+    function TemplatesView({ canDraft, draftError, onTry, onWorkflow, t }) {
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'section',
+          { className: 'stu-section', 'aria-labelledby': 'stu-templates-title' },
+          h('h2', { id: 'stu-templates-title' }, t('templates')),
+          h('p', { className: 'stu-hint' }, t('templatesIntro')),
+          h('p', { className: 'stu-hint' }, t('draftNote')),
+          canDraft ? null : h('p', { className: 'stu-hint' }, t('draftUnavailable')),
+          h(
+            'div',
+            { className: 'stu-gallery' },
+            ...TEMPLATE_CARDS.map((card) => h(GalleryCard, { key: card.id, card, canDraft, onTry, t })),
+          ),
+        ),
+        h(
+          'section',
+          { className: 'stu-section stu-workflows', 'aria-labelledby': 'stu-workflows-title' },
+          h('h2', { id: 'stu-workflows-title' }, t('workflows')),
+          h('p', { className: 'stu-hint' }, t('workflowsIntro')),
+          h(
+            'div',
+            { className: 'stu-gallery' },
+            ...WORKFLOW_CARDS.map((card) => h(GalleryCard, { key: card.id, card, canDraft, onTry: onWorkflow, t })),
+          ),
+        ),
+        draftError ? h(ErrorRow, { message: draftError.error, detail: draftError.detail, t }) : null,
       );
     }
 
@@ -1531,6 +1838,7 @@ window.__ModuleLoader__.load({
       onRetry,
       onOpenWork,
       onSeeAll,
+      onSeeTemplates,
       brandName,
       onBrand,
       t,
@@ -1579,7 +1887,12 @@ window.__ModuleLoader__.load({
         h(
           'section',
           { className: 'stu-section' },
-          h('h2', null, t('quickStarts')),
+          h(
+            'div',
+            { className: 'stu-sechead' },
+            h('h2', null, t('quickStarts')),
+            h('button', { type: 'button', className: 'stu-link', onClick: onSeeTemplates }, t('seeTemplates')),
+          ),
           h(
             'div',
             { className: 'stu-chips' },
@@ -1794,6 +2107,17 @@ window.__ModuleLoader__.load({
         (module) => report(draftFrom(workspace, quickStart(module, brandName), t)),
         [workspace, brandName, t, report],
       );
+      /* A gallery card opens the same kind of prefilled conversation as the
+         chips; the template and workflow builders differ only in what they ask
+         the studio for. */
+      const tryTemplate = useCallback(
+        (id) => report(draftFrom(workspace, templateBrief(id, brandName), t)),
+        [workspace, brandName, t, report],
+      );
+      const tryWorkflow = useCallback(
+        (id) => report(draftFrom(workspace, workflowBrief(id, brandName), t)),
+        [workspace, brandName, t, report],
+      );
       const editBrand = useCallback((next) => {
         setBrandDraft(next);
         setBrandSaved(false);
@@ -1847,6 +2171,11 @@ window.__ModuleLoader__.load({
             t('works'),
             works.length ? h('span', { className: 'stu-count' }, String(works.length)) : null,
           ),
+          h(
+            'button',
+            { type: 'button', 'aria-pressed': view === 'templates', onClick: () => setView('templates') },
+            t('templates'),
+          ),
           h('button', { type: 'button', 'aria-pressed': view === 'brand', onClick: () => setView('brand') }, t('brand')),
         ),
       );
@@ -1866,38 +2195,47 @@ window.__ModuleLoader__.load({
               onRetry: retry,
               onOpenWork: openWork,
               onSeeAll: () => setView('works'),
+              onSeeTemplates: () => setView('templates'),
               brandName,
               onBrand: () => setView('brand'),
               t,
             })
-          : view === 'brand'
-            ? h(BrandView, {
-                draft: brandDraft,
-                onDraft: editBrand,
-                onSave: saveKit,
-                status: brandStatus,
-                error: brandError,
-                errors: brandSaveError ? String(brandSaveError).split('\n').filter(Boolean) : [],
-                saving: brandSaving,
-                saved: brandSaved,
-                hasKit: Boolean(brand?.kit),
-                onRetry: retryBrand,
+          : view === 'templates'
+            ? h(TemplatesView, {
+                canDraft: Boolean(workspace),
+                draftError,
+                onTry: tryTemplate,
+                onWorkflow: tryWorkflow,
                 t,
               })
-            : h(WorksView, {
-                works,
-                status,
-                error,
-                selected,
-                onSelect: openWork,
-                onClose: closeWork,
-                onPreview: openPreview,
-                workspace,
-                canDraft: Boolean(workspace),
-                brandName,
-                onRetry: retry,
-                t,
-              }),
+            : view === 'brand'
+              ? h(BrandView, {
+                  draft: brandDraft,
+                  onDraft: editBrand,
+                  onSave: saveKit,
+                  status: brandStatus,
+                  error: brandError,
+                  errors: brandSaveError ? String(brandSaveError).split('\n').filter(Boolean) : [],
+                  saving: brandSaving,
+                  saved: brandSaved,
+                  hasKit: Boolean(brand?.kit),
+                  onRetry: retryBrand,
+                  t,
+                })
+              : h(WorksView, {
+                  works,
+                  status,
+                  error,
+                  selected,
+                  onSelect: openWork,
+                  onClose: closeWork,
+                  onPreview: openPreview,
+                  workspace,
+                  canDraft: Boolean(workspace),
+                  brandName,
+                  onRetry: retry,
+                  t,
+                }),
       );
 
       return h(
@@ -1905,7 +2243,9 @@ window.__ModuleLoader__.load({
         { className: 'stu-page' },
         ...[
           header,
-          draftError ? h(ErrorRow, { message: draftError.error, detail: draftError.detail, t }) : null,
+          draftError && view !== 'templates'
+            ? h(ErrorRow, { message: draftError.error, detail: draftError.detail, t })
+            : null,
           body,
           current ? h(PreviewOverlay, { work: current, onClose: closePreview, t }) : null,
         ].filter(Boolean),
@@ -1964,6 +2304,8 @@ window.__ModuleLoader__.load({
         freeBrief,
         quickStart,
         makeLike,
+        templateBrief,
+        workflowBrief,
         brandPromptLine,
         startSessionFor,
         draftBrief,
@@ -1972,6 +2314,7 @@ window.__ModuleLoader__.load({
         isHtmlPath,
         previewUrl,
         exportUrl,
+        specimenUrl,
         filenameFromDisposition,
         downloadExport,
         probePreview,
@@ -1984,10 +2327,16 @@ window.__ModuleLoader__.load({
         PreviewBody,
         PreviewOverlay,
         BrandView,
+        TemplatesView,
+        GalleryCard,
+        Specimen,
         HomeView,
         WorkDetail,
         ErrorRow,
         quickStarts: QUICK_STARTS,
+        specimens: SPECIMENS,
+        templateCards: TEMPLATE_CARDS,
+        workflowCards: WORKFLOW_CARDS,
       },
     };
   },

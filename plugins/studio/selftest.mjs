@@ -15,7 +15,10 @@
  * the overlay and download flow, and locale parity for every new string. Phase 3
  * adds the brand kit: the WCAG maths in both halves, the store's save gate and
  * its refusals, the tool's brand action, the brand routes, and the Brand view's
- * form, badges and prompt line.
+ * form, badges and prompt line. Phase 4 adds the template gallery: the pinned
+ * specimen map and its route, the six template and three workflow prompts, the
+ * gallery view and Home's way into it, and a static pin that no effect depends
+ * on a state it sets.
  */
 import assert from 'node:assert/strict';
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
@@ -364,7 +367,14 @@ const ctx = {
 await apply(ctx, { chromeBinary: missingChrome });
 assert.deepEqual(
   routes.map((route) => route.path).sort(),
-  ['/api/studio', '/api/studio/brand', '/api/studio/export', '/api/studio/preview', '/api/studio/thumb'],
+  [
+    '/api/studio',
+    '/api/studio/brand',
+    '/api/studio/export',
+    '/api/studio/preview',
+    '/api/studio/specimen',
+    '/api/studio/thumb',
+  ],
 );
 assert.deepEqual(registered.map((definition) => definition.name), ['studio_library']);
 
@@ -403,6 +413,143 @@ try {
   // meaningless there, but any other failure is real.
   if (!['EPERM', 'EACCES', 'ENOSYS'].includes(error?.code)) throw error;
 }
+
+/* Specimens: the pinned map is the allowlist, not the directory. A sheet that
+   exists but is not pinned is refused, traversal is refused, and the bytes and
+   headers come from the pinned file. */
+const { MAX_SPECIMEN_BYTES, SPECIMEN_DIR, SPECIMEN_FILES, specimenResponse } = await import('./specimens.js');
+
+/** The pixel size in a JPEG's start-of-frame marker, so a render can be pinned. */
+function jpegSize(file) {
+  const bytes = readFileSync(file);
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    if (bytes[at] !== 0xff) {
+      at += 1;
+      continue;
+    }
+    const marker = bytes[at + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+    }
+    at += 2 + bytes.readUInt16BE(at + 2);
+  }
+  return null;
+}
+
+assert.equal(SPECIMEN_FILES.length, 9, 'one sheet per gallery card');
+assert.equal(new Set(SPECIMEN_FILES).size, SPECIMEN_FILES.length, 'no sheet is pinned twice');
+for (const sheet of SPECIMEN_FILES) {
+  assert.ok(
+    /^en\/[A-Za-z0-9][A-Za-z0-9._-]*\.jpg$/.test(sheet),
+    `pinned sheet ${sheet} is an English-edition raster file name`,
+  );
+  assert.ok(existsSync(path.join(SPECIMEN_DIR, sheet)), `pinned sheet ${sheet} exists`);
+  const source = path.join(SPECIMEN_DIR, sheet.replace(/\.jpg$/, '.html'));
+  assert.ok(existsSync(source), `pinned sheet ${sheet} has its translation source`);
+  assert.ok(!cjk.test(readFileSync(source, 'utf8')), `pinned sheet ${sheet} carries no Chinese copy`);
+  assert.deepEqual(jpegSize(path.join(SPECIMEN_DIR, sheet)), { width: 1200, height: 750 }, `${sheet} is a 1200x750 render`);
+}
+const specimenRoute = routes.find((route) => route.path === '/api/studio/specimen');
+for (const sheet of SPECIMEN_FILES) {
+  const response = await specimenRoute.fetch({
+    url: `/api/studio/specimen?name=${encodeURIComponent(sheet)}`,
+    signal: undefined,
+  });
+  assert.equal(response.status, 200, `${sheet} is served`);
+  assert.equal(response.headers.get('content-type'), 'image/jpeg');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(
+    (await response.arrayBuffer()).byteLength,
+    statSync(path.join(SPECIMEN_DIR, sheet)).size,
+    `${sheet} is served whole`,
+  );
+}
+assert.equal(
+  (await specimenRoute.fetch({ url: '/api/studio/specimen?name=sheet-app.jpg', signal: undefined })).status,
+  404,
+  'an existing sheet that is not pinned is refused',
+);
+assert.equal(
+  (await specimenRoute.fetch({ url: '/api/studio/specimen', signal: undefined })).status,
+  404,
+  'no name is a miss',
+);
+assert.equal(
+  (await specimenRoute.fetch({ url: '/api/studio/specimen?name=..%2Fpackage.json', signal: undefined })).status,
+  404,
+  'traversal is refused',
+);
+assert.equal(
+  (
+    await specimenRoute.fetch({
+      url: '/api/studio/specimen?name=en%2F..%2F..%2Fpackage.json',
+      signal: undefined,
+    })
+  ).status,
+  404,
+  'a traversal with the edition prefix is refused',
+);
+assert.equal(
+  (await specimenRoute.fetch({ url: '/api/studio/specimen?name=%2Fetc%2Fpasswd', signal: undefined })).status,
+  404,
+  'an absolute path is refused',
+);
+
+/* A throwaway copy of the pinned layout exercises the refusals that need a
+   planted file: a symlink at a pinned name, a directory at a pinned name, and
+   a sheet over the byte cap. The shipped library is never written to. */
+const pinnedPoster = SPECIMEN_FILES.find((sheet) => sheet.startsWith('en/09-tanaka'));
+const specimenTmp = path.join(home, 'specimens');
+mkdirSync(path.join(specimenTmp, path.dirname(pinnedPoster)), { recursive: true, mode: 0o700 });
+const realSheet = path.join(home, 'real-sheet.jpg');
+writeFileSync(realSheet, Buffer.from('ffd8ff', 'hex'), { mode: 0o600 });
+try {
+  symlinkSync(realSheet, path.join(specimenTmp, pinnedPoster));
+  const linkedSheet = await specimenResponse(
+    { url: `/api/studio/specimen?name=${encodeURIComponent(pinnedPoster)}` },
+    specimenTmp,
+  );
+  assert.equal(linkedSheet.status, 404, 'a symlink at a pinned name is not a sheet');
+} catch (error) {
+  // Windows without developer mode cannot create a symlink; the check is
+  // meaningless there, but any other failure is real.
+  if (!['EPERM', 'EACCES', 'ENOSYS'].includes(error?.code)) throw error;
+}
+
+const specimenDirs = path.join(home, 'specimens-dir');
+mkdirSync(path.join(specimenDirs, path.dirname(pinnedPoster)), { recursive: true, mode: 0o700 });
+mkdirSync(path.join(specimenDirs, pinnedPoster), { recursive: true });
+assert.equal(
+  (await specimenResponse({ url: `/api/studio/specimen?name=${encodeURIComponent(pinnedPoster)}` }, specimenDirs))
+    .status,
+  404,
+  'a directory at a pinned name is not a sheet',
+);
+
+const specimenBig = path.join(home, 'specimens-big');
+mkdirSync(path.join(specimenBig, path.dirname(pinnedPoster)), { recursive: true, mode: 0o700 });
+const bigSheet = path.join(specimenBig, pinnedPoster);
+writeFileSync(bigSheet, '', { mode: 0o600 });
+truncateSync(bigSheet, MAX_SPECIMEN_BYTES + 1);
+assert.equal(
+  (await specimenResponse({ url: `/api/studio/specimen?name=${encodeURIComponent(pinnedPoster)}` }, specimenBig))
+    .status,
+  404,
+  'a sheet over the byte cap is refused before it is read',
+);
+writeFileSync(bigSheet, Buffer.from('ffd8ff', 'hex'), { mode: 0o600 });
+const smallSheet = await specimenResponse(
+  { url: `/api/studio/specimen?name=${encodeURIComponent(pinnedPoster)}` },
+  specimenBig,
+);
+assert.equal(smallSheet.status, 200, 'the same pinned name is served under the cap');
+assert.equal((await smallSheet.arrayBuffer()).byteLength, 3);
+// The type cap is closed by construction: every pinned name is a raster sheet,
+// so markup has no pinned name to arrive under.
+assert.ok(SPECIMEN_FILES.every((sheet) => !sheet.toLowerCase().endsWith('.svg')), 'markup is never pinned');
+pass('P4 route: pinned specimen map, unknown/existing/traversal/symlink/type/size refusals, headers');
 
 /* ── Phase 2: preview and export ─────────────────────────────────────────── */
 
@@ -1688,6 +1835,271 @@ assert.equal(L.format(L.en.brandChip, { name: 'Harvest Studio' }), 'Brand: Harve
 assert.equal(L.format('{missing} stays', {}), '{missing} stays', 'an unknown placeholder is left alone');
 pass('P3 client: contrast parity, Brand view form + live badge, Home chip, prompt line both ways, brand fetch/save, locale keys');
 
+/* ── Phase 4: the template gallery and the multi-output workflows ─────────── */
+
+/* The pins are the page's copy of the Host's allowlist. Equality is what keeps
+   Try it from asking for an image the specimen route would refuse. */
+assert.deepEqual(
+  Object.values(L.specimens).sort(),
+  [...SPECIMEN_FILES].sort(),
+  'the client specimen map and the Host allowlist are the same sheets',
+);
+assert.deepEqual(
+  [...L.templateCards].map((card) => card.id),
+  ['poster', 'social', 'website', 'deck', 'motion', 'infographic'],
+  'the six templates render in plan order',
+);
+assert.deepEqual(
+  [...L.workflowCards].map((card) => card.id),
+  ['threeOutputs', 'coverMatrix', 'deckArticle'],
+  'the three workflows render in plan order',
+);
+for (const card of [...L.templateCards, ...L.workflowCards]) {
+  const title = dictionary[card.title];
+  const body = dictionary[card.body];
+  assert.ok(title && body, `the ${card.id} card has a title and a one-line description`);
+  assert.ok(!/\d+\s*:\s*\d+/.test(`${title} ${body}`), `the ${card.id} card copy has no aspect-ratio jargon`);
+  assert.ok(
+    !/\b(module|tool|studio_library|html|css|json|mp4)\b/i.test(`${title} ${body}`),
+    `the ${card.id} card copy is plain nouns`,
+  );
+  assert.equal(card.specimen, L.specimens[card.id], `the ${card.id} card pins its own sheet`);
+}
+
+/* Each template prompt is read by a person before they send: the task in plain
+   words, the studio process, the save line, a worked fill-in to overwrite, and
+   the edit hint. No internal vocabulary, no angle-bracket placeholders. */
+const EDIT_HINT_LINE = /^This is a starting point — edit it before sending\.$/;
+const fillStarts = ['Topic:', 'Subject:', 'Explain:', 'Content:', 'Deck:', 'Key line:', 'Audience:', 'Length:'];
+const startsWithFill = (prompt) => prompt.split('\n').some((line) => fillStarts.some((start) => line.startsWith(start)));
+const templateFacts = {
+  poster: { needles: [/one strong visual/, /Key line: /], fill: 'Topic: ' },
+  social: { needles: [/feed card/, /share card/, /wide header/], fill: 'Topic: ' },
+  website: { needles: [/one-page website/, /Audience: /], fill: 'Subject: ' },
+  deck: { needles: [/a deck/, /Length: /, /slides/], fill: 'Topic: ' },
+  motion: { needles: [/motion loop/, /video in this conversation/], fill: 'Topic: ' },
+  infographic: { needles: [/infographic/, /Explain: /], fill: 'Explain: ' },
+};
+for (const [id, fact] of Object.entries(templateFacts)) {
+  const prompt = L.templateBrief(id);
+  assert.ok(prompt, `${id} builds a prompt`);
+  assert.match(prompt, /^Use the studio skill to make /, `${id} names the task plainly`);
+  assert.match(prompt, /three directions/i, `${id} keeps the studio process`);
+  assert.ok(!/Topic: a poster/.test(prompt), `${id} fill-in does not repeat its noun`);
+  assert.equal(
+    prompt.split('\n').filter((line) => /save each piece to my works/i.test(line)).length,
+    1,
+    `${id} says each piece goes to my works, once`,
+  );
+  for (const needle of fact.needles) assert.match(prompt, needle, `${id} names the task's parts`);
+  assert.ok(prompt.split('\n').some((line) => line.startsWith(fact.fill)), `${id} carries its worked fill-in line`);
+  assert.ok(startsWithFill(prompt), `${id} has a fill-in line to overwrite`);
+  assert.ok(!/studio_library|\bmodule\b|[<>]|\bhtml\b/i.test(prompt), `${id} has no internal vocabulary or placeholder`);
+  assert.match(prompt.trim().split('\n').at(-1), EDIT_HINT_LINE, `${id} ends with the edit hint`);
+  const plain = prompt;
+  assert.ok(!/brand kit/i.test(plain), `${id} carries no brand line without a kit`);
+  const branded = L.templateBrief(id, 'Harvest Studio');
+  assert.match(branded, /saved brand kit \(Harvest Studio\)/, `${id} names the saved kit`);
+  assert.equal(branded.split('\n').filter((line) => line.includes('brand kit')).length, 1, `${id} adds one brand line`);
+  assert.equal(
+    branded,
+    plain.replace(
+      /\n\n(Topic:|Subject:|Explain:)/,
+      '\n\nFollow my saved brand kit (Harvest Studio).\n\n$1',
+    ),
+    `${id} only gains the one brand paragraph`,
+  );
+}
+assert.match(L.templateBrief('poster'), /Topic: our harvest fair/, 'the poster example names the topic once');
+assert.match(L.templateBrief('motion'), /video in this conversation/i, 'motion says the piece arrives as a video');
+assert.ok(!/video in this conversation/i.test(L.templateBrief('poster')), 'the video note belongs to motion only');
+assert.equal(L.templateBrief('wobble'), '', 'an unknown template builds nothing');
+assert.equal(L.templateBrief('constructor'), '', 'a prototype name is not a template');
+
+/* Workflows: one brief, several pieces, one theme stated plainly. The deck
+   workflow asks which deck by title and never carries a path. */
+const workflowFacts = {
+  threeOutputs: { theme: /theme must be identical across the three pieces/, fill: 'Subject: ' },
+  coverMatrix: { theme: /one theme and one set of key words/, fill: 'Content: ' },
+  deckArticle: { theme: /works library/, fill: 'Deck: ' },
+};
+for (const [id, fact] of Object.entries(workflowFacts)) {
+  const prompt = L.workflowBrief(id);
+  assert.ok(prompt, `${id} builds a prompt`);
+  assert.match(prompt, /^Use the studio skill to make /, `${id} names the task plainly`);
+  assert.match(prompt, /three directions/i, `${id} keeps the studio process`);
+  assert.match(prompt, /save each piece to my works/i, `${id} saves every piece`);
+  assert.match(prompt, fact.theme, `${id} states its theme rule`);
+  assert.ok(startsWithFill(prompt), `${id} has a fill-in line to overwrite`);
+  assert.ok(!/studio_library|\bmodule\b|[<>]|\bhtml\b/i.test(prompt), `${id} has no internal vocabulary`);
+  assert.match(prompt.trim().split('\n').at(-1), EDIT_HINT_LINE, `${id} ends with the edit hint`);
+  const plain = prompt;
+  assert.ok(!/brand kit/i.test(plain), `${id} carries no brand line without a kit`);
+  const branded = L.workflowBrief(id, 'Harvest Studio');
+  assert.equal(
+    branded,
+    plain.replace(
+      /\n\n(Topic:|Subject:|Explain:|Content:|Deck:)/,
+      '\n\nFollow my saved brand kit (Harvest Studio).\n\n$1',
+    ),
+    `${id} only gains the one brand paragraph`,
+  );
+}
+assert.match(L.workflowBrief('threeOutputs'), /identical across the three pieces/, 'workflow 1: one theme');
+assert.match(L.workflowBrief('coverMatrix'), /one theme and one set of key words/, 'workflow 2: one theme, one set of words');
+const articlePrompt = L.workflowBrief('deckArticle');
+assert.match(articlePrompt, /the title I name in my works library/i, 'the deck is found by title in the works library');
+assert.match(articlePrompt, /If you can't find it, ask me which deck\./, 'an unedited send can ask which deck instead of dead-ending');
+assert.ok(articlePrompt.indexOf("If you can't find it") < articlePrompt.indexOf('This is a starting point'), 'the fallback sits before the edit hint');
+assert.ok(!/(?:\/home\/|\/Users\/|[A-Za-z]:\\|\.html\b)/.test(articlePrompt), 'no absolute path reaches a prompt');
+assert.equal(L.workflowBrief('wobble'), '', 'an unknown workflow builds nothing');
+assert.equal(dictionary.wfCoverMatrix, 'One message, three covers', 'the covers workflow is named without jargon');
+assert.equal(dictionary.wfCoverMatrixBody, 'One set of key words re-cut to three shapes.', 'its body carries the difference');
+assert.notEqual(dictionary.wfCoverMatrix, dictionary.tplSocial, 'the workflow and the social template are distinct');
+
+/* The gallery view: nine cards, nine pinned images, and Try it wired to the
+   card's own builder. Components are rendered directly, as the stub React only
+   builds the tree one element at a time. */
+const tryCalls = [];
+const gallery = L.TemplatesView({
+  canDraft: true,
+  onTry: (id) => tryCalls.push(`template:${id}`),
+  onWorkflow: (id) => tryCalls.push(`workflow:${id}`),
+  t: (key) => dictionary[key] ?? key,
+});
+const galleryHints = findElements(gallery, (element) => element.props?.className === 'stu-hint').map(
+  (element) => element.children[0],
+);
+assert.ok(galleryHints.includes(dictionary.draftNote), 'the gallery repeats the review-then-send note');
+assert.ok(!galleryHints.includes(dictionary.draftUnavailable), 'a live service shows no disabled reason');
+const gallerySections = findElements(gallery, (element) =>
+  String(element.props?.className ?? '')
+    .split(' ')
+    .includes('stu-section'),
+);
+assert.equal(gallerySections.length, 2, 'templates and workflows are two sections');
+assert.match(
+  findElements(gallery, (element) => element.props?.className === 'stu-section stu-workflows')[0]?.props?.className,
+  /stu-workflows/,
+  'the workflows section is visually separated',
+);
+const cardElements = findElements(gallery, (element) => element.type === L.GalleryCard);
+assert.equal(cardElements.length, 9, 'six template cards and three workflow cards');
+assert.deepEqual(
+  cardElements.map((element) => element.props.card.id),
+  [...L.templateCards, ...L.workflowCards].map((card) => card.id),
+  'the cards render in plan order',
+);
+for (const element of cardElements) {
+  const { card, canDraft, onTry } = element.props;
+  const rendered = L.GalleryCard({ card, canDraft, onTry, t: (key) => dictionary[key] ?? key });
+  const shot = findElement(rendered, (node) => node.props?.className === 'stu-shot');
+  assert.ok(shot, `${card.id} shows a specimen`);
+  const image = L.Specimen({ name: card.specimen, t: (key) => dictionary[key] ?? key });
+  assert.equal(image.type, 'img', `${card.id} renders an image`);
+  const name = new URL(image.props.src).searchParams.get('name');
+  assert.ok(SPECIMEN_FILES.includes(name), `${card.id} asks for a pinned sheet`);
+  assert.equal(image.props.alt, '', `${card.id} treats the sheet as decorative`);
+  const heading = findElement(rendered, (node) => node.type === 'h3');
+  assert.equal(heading.children[0], dictionary[card.title], `${card.id} shows its title`);
+  const article = findElement(rendered, (node) => node.type === 'article');
+  assert.equal(article.props['aria-labelledby'], heading.props.id, `${card.id} card is labelled by its title`);
+  assert.equal(heading.props.id, `stu-tpl-title-${card.id}`, `${card.id} title carries a stable id`);
+  const body = findElement(rendered, (node) => node.type === 'p');
+  assert.equal(body.children[0], dictionary[card.body], `${card.id} shows its one-line description`);
+  const button = findElement(rendered, (node) => node.type === 'button');
+  assert.equal(button.props.className, 'stu-btn stu-primary stu-try', `${card.id} has a primary Try it`);
+  assert.equal(button.children[0], dictionary.tryIt);
+  assert.equal(
+    button.props['aria-label'],
+    `${dictionary.tryIt}: ${dictionary[card.title]}`,
+    `${card.id} Try it names its card`,
+  );
+  button.props.onClick();
+}
+assert.deepEqual(
+  tryCalls,
+  [...L.templateCards.map((card) => `template:${card.id}`), ...L.workflowCards.map((card) => `workflow:${card.id}`)],
+  'each Try it asks through its own builder',
+);
+assert.equal(L.Specimen({ name: '', t: (key) => key }).props['aria-label'], 'specimenFallback', 'a missing sheet degrades to the placeholder');
+const noServiceGallery = L.TemplatesView({ canDraft: false, onTry: () => {}, onWorkflow: () => {}, t: (key) => key });
+const disabledCards = findElements(noServiceGallery, (element) => element.type === L.GalleryCard);
+assert.equal(disabledCards.length, 9, 'the gallery still renders without the service');
+assert.ok(disabledCards.every((element) => element.props.canDraft === false), 'Try it is off without the Workspace service');
+const disabledHints = findElements(noServiceGallery, (element) => element.props?.className === 'stu-hint').map(
+  (element) => element.children[0],
+);
+assert.ok(disabledHints.includes('draftUnavailable'), 'the gallery says why Try it is off');
+const disabledCard = L.GalleryCard({
+  card: L.templateCards[0],
+  canDraft: false,
+  onTry: () => {},
+  t: (key) => dictionary[key] ?? key,
+});
+const disabledButton = findElement(disabledCard, (element) => element.type === 'button');
+assert.equal(disabledButton.props.disabled, true, 'the disabled Try it is not a live control');
+assert.equal(disabledButton.props.title, dictionary.draftUnavailable, 'and it says why');
+
+/* Every key the gallery adds exists in both dictionaries. The parity check
+   above already compares the whole dictionary; this names Phase 4's keys so a
+   half-added card fails with the card's name in the sentence. */
+const galleryKeys = [
+  'seeTemplates',
+  'templates',
+  'templatesIntro',
+  'workflows',
+  'workflowsIntro',
+  'tryIt',
+  'specimenFallback',
+  ...[...L.templateCards].flatMap((card) => [card.title, card.body]),
+  ...[...L.workflowCards].flatMap((card) => [card.title, card.body]),
+];
+for (const key of galleryKeys) {
+  assert.ok(Object.prototype.hasOwnProperty.call(dictionary, key), `locale/en.json needs ui.${key}`);
+  assert.equal(L.en[key], dictionary[key], `ui.${key} matches the page dictionary`);
+}
+assert.ok(!cjk.test(galleryKeys.map((key) => dictionary[key]).join(' ')), 'the gallery copy is English');
+
+let seeTemplates = 0;
+const homeWithGallery = L.HomeView({
+  works: [],
+  status: 'ready',
+  error: null,
+  brief: '',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  onSeeTemplates: () => {
+    seeTemplates += 1;
+  },
+  brandName: null,
+  onBrand: () => {},
+  t: (key) => key,
+});
+const seeAllTemplates = findElement(homeWithGallery, (element) => element.type === 'button' && element.children.includes('seeTemplates'));
+assert.ok(seeAllTemplates, 'Home has a See all templates affordance');
+seeAllTemplates.props.onClick();
+assert.equal(seeTemplates, 1, 'See all templates opens the gallery');
+assert.equal(findElements(homeWithGallery, (element) => element.type === 'button' && element.props?.className === 'stu-chip').length, 4, 'the four quick-start chips stay');
+const failedGallery = L.TemplatesView({
+  canDraft: true,
+  draftError: { error: 'draftFailed', detail: 'boom' },
+  onTry: () => {},
+  onWorkflow: () => {},
+  t: (key) => key,
+});
+const galleryError = findElement(failedGallery, (element) => element.type === L.ErrorRow);
+assert.ok(galleryError, 'a Try it failure renders under the gallery');
+assert.equal(galleryError.props.message, 'draftFailed');
+assert.equal(galleryError.props.detail, 'boom');
+assert.ok(!/fetch\(specimenUrl/.test(client), 'the gallery loads images through img src, not a fetch effect');
+pass('P4 client: specimen map parity, template + workflow prompts both brand shapes, gallery render, Home affordance, locale');
+
 /* ── the page's effects: a living closure, not a dead one ─────────────────── */
 
 /*
@@ -1954,5 +2366,105 @@ assert.match(client, /\}, \[view, brandReloadKey\]\);/);
 assert.ok(!/\[view, brandStatus\]/.test(client), 'the brand effect does not depend on the status it sets');
 assert.match(client, /setBrandReloadKey\(\(key\) => key \+ 1\)/, 'Retry bumps the reload key');
 pass('page: the brand fetch is adopted after its own status re-render (living closure)');
+
+/* The Templates tab reaches the same prefilled conversation as Draft it: the
+   gallery's Try it carries the exact built prompt, brand line included, and
+   replaces any existing draft rather than sending. */
+const galleryWorkspace = {
+  calls: [],
+  startSession(workspaceId, options) {
+    this.calls.push({ workspaceId, options });
+  },
+};
+hookedRuntime.render(hookedPage, {
+  t: (key) => hookedClient.__logic.en[key] ?? key,
+  workspace: galleryWorkspace,
+});
+const templatesTab = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === 'button' && element.children.includes('Templates'),
+);
+assert.ok(templatesTab, 'the page has a Templates tab');
+templatesTab.props.onClick();
+const liveGallery = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === hookedClient.__logic.TemplatesView,
+);
+assert.ok(liveGallery, 'the gallery is rendered after its tab is chosen');
+assert.equal(liveGallery.props.canDraft, true, 'the Workspace service enables Try it');
+liveGallery.props.onTry('poster');
+assert.equal(galleryWorkspace.calls.length, 1, 'Try it asks for one conversation');
+assert.equal(
+  galleryWorkspace.calls[0].options.prompt,
+  hookedClient.__logic.templateBrief('poster', 'Harvest Studio'),
+  'Try it sends the exact built prompt, brand line included',
+);
+assert.equal(galleryWorkspace.calls[0].options.whenDraftExists, 'replace');
+galleryWorkspace.calls.length = 0;
+liveGallery.props.onWorkflow('deckArticle');
+assert.equal(
+  galleryWorkspace.calls[0].options.prompt,
+  hookedClient.__logic.workflowBrief('deckArticle', 'Harvest Studio'),
+  'a workflow card sends its own prompt',
+);
+assert.equal(galleryWorkspace.calls[0].options.whenDraftExists, 'replace');
+
+/* A failure while the gallery is open is handed to the gallery, not only to
+   the page top: the person is looking at the cards when Try it refuses. */
+hookedRuntime.render(hookedPage, {
+  t: (key) => hookedClient.__logic.en[key] ?? key,
+  workspace: null,
+});
+const noServiceTemplate = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === hookedClient.__logic.TemplatesView,
+);
+assert.ok(noServiceTemplate, 'the gallery stays open without the service');
+assert.equal(noServiceTemplate.props.draftError, null, 'a fresh gallery has no error to show');
+noServiceTemplate.props.onTry('poster');
+const failedTemplate = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === hookedClient.__logic.TemplatesView,
+);
+assert.ok(failedTemplate?.props.draftError, 'Try it hands its failure to the gallery');
+assert.equal(failedTemplate.props.draftError.error, hookedClient.__logic.en.draftUnavailable);
+assert.equal(
+  findElements(hookedRuntime.tree(), (element) => element.type === hookedClient.__logic.ErrorRow).length,
+  0,
+  'the page top does not repeat the error the gallery now owns',
+);
+
+/* Every effect's dependency array is checked against the state that effect
+   sets. The brand load's original bug was exactly a deps array naming the
+   status it set itself, which cleaned up the fetch it had just started and
+   discarded the answer; this static pin makes the next new effect prove it
+   does not repeat that. */
+const effectBlocks = [
+  ...client.matchAll(/useEffect\(\s*\(\)\s*=>\s*\{([\s\S]*?)\n\s*\},\s*(\[[^\]]*\])\s*\)/g),
+];
+assert.equal(
+  effectBlocks.length,
+  (client.match(/\buseEffect\(/g) ?? []).length,
+  'every effect is matched by the dependency scan (keep the call shape)',
+);
+const stateSetters = new Map();
+for (const match of client.matchAll(
+  /const\s*\[\s*([A-Za-z_$][\w$]*)\s*,\s*(set[A-Za-z0-9_$]+)\s*\]\s*=\s*useState/g,
+)) {
+  stateSetters.set(match[2], match[1]);
+}
+assert.ok(stateSetters.size >= 15, `the scan sees the page's state (${stateSetters.size} setters)`);
+for (const [, body, depsText] of effectBlocks) {
+  const deps = depsText
+    .replace(/[[\]]/g, '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  for (const [setter, state] of stateSetters) {
+    if (!new RegExp(`\\b${setter}\\(`).test(body)) continue;
+    assert.ok(!deps.includes(state), `an effect sets ${state}, so ${depsText} must not depend on it`);
+  }
+}
+pass('P4 page: gallery Try it sends the built prompt; no effect depends on state it sets');
 
 process.stdout.write('studio selftest: ok\n');

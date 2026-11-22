@@ -16,6 +16,7 @@
     "color.js",
     "tools.js",
     "export.js",
+    "specimens.js",
     "client.js",
     "cordis.patch.yml",
     "locale",
