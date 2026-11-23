@@ -62,17 +62,37 @@ window.__ModuleLoader__.load({
       works: 'Works',
       views: 'Studio views',
       subtitle: 'Delivered designs, in one place.',
-      brief: 'Brief',
-      /* Home's display type asks the question; the field carries a worked
-         example, so the heading and the placeholder never say the same thing. */
-      briefQuestion: 'What should the studio make?',
-      briefExample: 'A six-slide deck for the team offsite — warm, plain-spoken, no clip art.',
+      brief: "Brief — what it's about",
+      /*
+       * Home's display line is the sentence the person is writing, so its words
+       * are copy too: the lead, the mid word, the group's name, the field's
+       * accessible name, the default choice and the six nouns. The nouns carry
+       * their own article ("a poster" / "an infographic") because the lead no
+       * longer supplies one; otherwise the sentence reads "Create me a an
+       * infographic". The options use the same plain nouns the template cards
+       * are titled with.
+       */
+      composerLabel: 'the composer',
+      createMeLead: 'Create me',
+      createMeMid: 'about',
+      kindLabel: 'what to make',
+      optionAuto: 'whatever fits best',
+      kindPoster: 'a poster',
+      kindSocial: 'a social set',
+      kindWebsite: 'a one-page website',
+      kindDeck: 'a deck',
+      kindMotion: 'a motion loop',
+      kindInfographic: 'an infographic',
+      aboutPlaceholder: 'the team offsite — or a few lines you paste in.',
+      /* Shown under the desk only while the topic is empty, so a disabled
+         Draft it has a reason on screen; the promise line returns with words. */
+      aboutHint: "Type what it's about — a few words is enough.",
       draft: 'Draft it',
       draftNote: 'Opens a new conversation with the words written out — review, then send.',
       quickStarts: 'Quick starts',
       quickIntro: 'Each one opens a prefilled conversation.',
       quickDeck: 'A deck',
-      quickWeb: 'A landing page',
+      quickWeb: 'A one-page website',
       quickMotion: 'A motion loop',
       quickInfographic: 'An infographic',
       seeTemplates: 'See all templates',
@@ -243,7 +263,7 @@ window.__ModuleLoader__.load({
 }
 .stu-brief {
   width: 100%; min-height: 92px; resize: vertical; box-sizing: border-box;
-  margin: 6px 0 0; padding: 0; border: 0; background: transparent;
+  margin: 12px 0 0; padding: 0; border: 0; background: transparent;
   color: var(--dsw-alias-label-primary, #111827);
   font: inherit; font-size: 15px; line-height: 1.55;
 }
@@ -522,13 +542,49 @@ window.__ModuleLoader__.load({
   box-shadow: var(--stu-desk-shadow);
 }
 .stu-desk .stu-brandchip { align-self: flex-start; margin: 0 0 14px; max-width: 100%; font-size: 12px; }
-.stu-ask {
-  margin: 0; font-size: 25px; line-height: 1.08; font-weight: 700; letter-spacing: -.028em;
+/* The sentence is the display line: its words and the select share one type
+   size and weight, and the select wears an underline and a chevron so it reads
+   as a choice inside a sentence rather than as a form control. */
+.stu-create {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px;
+  margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.024em; line-height: 1.12;
   color: var(--dsw-alias-label-primary, #111827);
 }
-.stu-desklabel {
-  display: block; margin: 18px 0 0; font-size: 13px; font-weight: 600;
-  color: var(--dsw-alias-label-secondary, #6b7280);
+.stu-create-word { display: inline; }
+.stu-kind { position: relative; display: inline-flex; align-items: baseline; max-width: 100%; }
+/*
+ * The words are a span; the control is the same select, transparent, laid over
+ * them. A select's own box is as wide as its longest option, which breaks an
+ * inline sentence for a short choice; drawing the chosen noun and covering it
+ * with the control sizes the sentence to the words in every engine, while the
+ * dropdown stays a real select with a name, a value and a keyboard.
+ */
+.stu-kindlabel {
+  display: inline-block; padding: 0 1.05em 2px 0;
+  border-bottom: 2px solid color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 22%, transparent);
+}
+.stu-kind:hover .stu-kindlabel,
+.stu-kind:focus-within .stu-kindlabel {
+  border-bottom-color: color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 60%, transparent);
+}
+.stu-kind:focus-within .stu-kindlabel {
+  outline: 2px solid var(--dsw-alias-brand-primary, #3b6ef6); outline-offset: 2px;
+}
+.stu-kindselect {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: transparent; opacity: 0; font: inherit; cursor: pointer;
+}
+/* The caret sits on the underline tail, right of the noun, not past the box. */
+.stu-kind::after {
+  content: ""; position: absolute; right: 0.6em; bottom: 0.46em; pointer-events: none;
+  border-left: 0.18em solid transparent; border-right: 0.18em solid transparent;
+  border-top: 0.24em solid currentColor;
+}
+.stu-kindselect option {
+  font-size: 16px; font-weight: 500;
+  color: var(--dsw-alias-label-primary, #111827);
+  background: var(--dsw-alias-bg-base, #fff);
 }
 .stu-deskrule { height: 1px; margin: 2px 0 0; background: var(--dsw-alias-border-l2, rgba(127,127,127,.42)); }
 .stu-deskfoot {
@@ -907,6 +963,20 @@ window.__ModuleLoader__.load({
     };
 
     /**
+     * The plain noun for each kind the sentence composer offers, used as the
+     * task in the prompt. It is the same vocabulary as the options, kept beside
+     * the other prompt text because the model reads it, not the person.
+     */
+    const KIND_TASK = {
+      poster: 'a poster',
+      social: 'a social set',
+      website: 'a one-page website',
+      deck: 'a deck',
+      motion: 'a motion loop',
+      infographic: 'an infographic',
+    };
+
+    /**
      * The one line a draft carries when a brand kit is saved, or '' when none is.
      *
      * It names the kit the way the person saved it and never a tool id or a hex
@@ -922,6 +992,27 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The brief's paragraphs, the way the person wrote them.
+     *
+     * A blank line is a paragraph boundary; everything else — wrapped lines,
+     * runs of spaces, trailing whitespace — collapses to one space inside its
+     * paragraph, so pasted prose keeps its shape instead of becoming one wall
+     * of text. A paragraph with no terminal punctuation is given a full stop
+     * in the prompt, so an unedited send never runs into the next sentence.
+     * @param {string} text - what the person typed or pasted.
+     * @returns {string[]} the paragraphs, ready to join with a blank line.
+     */
+    function briefParagraphs(text) {
+      const paragraphs = String(text ?? '')
+        .split(/\r?\n[ \t]*\r?\n/)
+        .map((part) => part.replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+      // Each paragraph is a complete line in the prompt, so each gets a full
+      // stop when the person left one off; one that has one is untouched.
+      return paragraphs.map((part) => (/[.!?]$/.test(part) ? part : `${part}.`));
+    }
+
+    /**
      * A delivered brief as a prompt that reaches the studio skill.
      *
      * The user's words sit on their own line with a full stop, so a brief that
@@ -932,13 +1023,11 @@ window.__ModuleLoader__.load({
      * @returns {string} the prompt for the new conversation's composer.
      */
     function freeBrief(text, brandName) {
-      const brief = String(text ?? '')
-        .replace(/\s+/g, ' ')
-        .trim();
+      const paragraphs = briefParagraphs(text);
       // The page only calls this with text, but an empty brief is refused here
       // too: a prompt with an empty task sentence is worse than no prompt.
-      if (!brief) return '';
-      const sentence = /[.!?]$/.test(brief) ? brief : `${brief}.`;
+      if (!paragraphs.length) return '';
+      const sentence = paragraphs.join('\n\n');
       const brand = brandPromptLine(brandName);
       return [
         'Use the studio skill for this.',
@@ -947,6 +1036,49 @@ window.__ModuleLoader__.load({
         '',
         STUDIO_PROCESS,
         'When the design is ready, save it to my works.',
+        ...(brand ? ['', brand] : []),
+        '',
+        EDIT_HINT,
+      ].join('\n');
+    }
+
+    /**
+     * The brief the sentence composer writes: the person names a kind of work
+     * (or lets the studio choose) and says what it is about.
+     *
+     * `auto` is the free brief above, byte for byte, so a person who leaves the
+     * choice alone gets exactly the prompt they got before. A named kind says
+     * the noun up front and is otherwise the same shape: what to make, the
+     * topic on its own line with a full stop, the process, where it goes, the
+     * brand line when a kit is saved, and the edit hint. An empty topic builds
+     * nothing, so this and the disabled Draft it agree about what a brief is.
+     * @param {string} kind - 'auto' or one of the six template nouns.
+     * @param {string} text - the topic the person wrote.
+     * @param {string} [brandName] - the saved kit's name, when one exists.
+     * @returns {string} the prompt for the new conversation's composer.
+     */
+    function briefFrom(kind, text, brandName) {
+      const paragraphs = briefParagraphs(text);
+      if (!paragraphs.length) return '';
+      const picked = String(kind ?? '')
+        .trim()
+        .toLowerCase();
+      const task = Object.prototype.hasOwnProperty.call(KIND_TASK, picked) ? KIND_TASK[picked] : '';
+      // An unknown value is not a choice a person can make; the studio chooses
+      // rather than dead-ending a brief that is otherwise ready to send.
+      if (!task) return freeBrief(text, brandName);
+      const sentence = paragraphs.join('\n\n');
+      const brand = brandPromptLine(brandName);
+      return [
+        `Use the studio skill to make ${task}.`,
+        '',
+        `The design task is: ${sentence}`,
+        '',
+        STUDIO_PROCESS,
+        'When the design is ready, save it to my works.',
+        // A motion piece is a video, not a page the Studio can preview; say so
+        // where the person is about to ask for one.
+        ...(picked === 'motion' ? ['The finished piece arrives as a video in this conversation.'] : []),
         ...(brand ? ['', brand] : []),
         '',
         EDIT_HINT,
@@ -1092,6 +1224,23 @@ window.__ModuleLoader__.load({
       { place: 'w7', specimen: SPECIMENS.threeOutputs },
       { place: 'w8', specimen: SPECIMENS.deckArticle, tag: true },
       { place: 'w9', specimen: SPECIMENS.poster },
+    ];
+
+    /**
+     * The sentence composer's choices, in reading order: the studio's own
+     * judgement first (so nothing has to be chosen), then the six kinds the
+     * template gallery already names. The value is the stored kind; the label
+     * is the noun with its article, because the sentence's lead supplies none
+     * — "Create me a poster" and "Create me an infographic" are both right.
+     */
+    const KIND_OPTIONS = [
+      { value: 'auto', label: 'optionAuto' },
+      { value: 'poster', label: 'kindPoster' },
+      { value: 'social', label: 'kindSocial' },
+      { value: 'website', label: 'kindWebsite' },
+      { value: 'deck', label: 'kindDeck' },
+      { value: 'motion', label: 'kindMotion' },
+      { value: 'infographic', label: 'kindInfographic' },
     ];
 
     /** What each template makes, and the worked example the person overwrites. */
@@ -2144,10 +2293,11 @@ window.__ModuleLoader__.load({
      * a prefilled conversation, and the button says why it is off rather than
      * pretending to work when the Workspace service is missing.
      *
-     * The display type asks the question and the field carries a worked
-     * example, so the heading and the placeholder never say the same sentence.
-     * The promise line keeps the id `stu-draft-note` so Draft it stays
-     * described by it.
+     * The display line is the sentence being written — "Create me [kind]
+     * about", then the topic — so the person sees what the studio will be
+     * asked for before they type. The select and the field carry their own
+     * accessible names; the promise line keeps the id `stu-draft-note` so
+     * Draft it stays described by it.
      */
     function HomeView({
       works,
@@ -2155,6 +2305,8 @@ window.__ModuleLoader__.load({
       error,
       brief,
       onBrief,
+      kind = 'auto',
+      onKind = () => {},
       onDraft,
       canDraft,
       onQuick,
@@ -2167,17 +2319,29 @@ window.__ModuleLoader__.load({
       t,
     }) {
       const recents = recentWorks(works);
-      const ready = canDraft && typeof brief === 'string' && brief.trim().length > 0;
+      const hasTopic = typeof brief === 'string' && brief.trim().length > 0;
+      const ready = canDraft && hasTopic;
       const hasWorks = recents.length > 0;
+      /* A choice the page cannot have made (a stale value) shows the studio's
+         own option rather than an empty control or a wrong label. */
+      const activeKind = KIND_OPTIONS.some((option) => option.value === kind) ? kind : 'auto';
+      const activeKindLabel = KIND_OPTIONS.find((option) => option.value === activeKind).label;
+      /*
+       * The disabled state has to say why it is disabled: while the topic is
+       * empty the note explains what to do, and the promise line returns as
+       * soon as there are words to review. A page without the Workspace
+       * service keeps its own reason, which is not about the topic at all.
+       */
+      const note = !canDraft ? t('draftUnavailable') : hasTopic ? t('draftNote') : t('aboutHint');
       return h(
         React.Fragment,
         null,
         h(
           'section',
-          { className: 'stu-wall', 'aria-labelledby': 'stu-home-question' },
+          { className: 'stu-wall' },
           h(
             'div',
-            { className: 'stu-desk' },
+            { className: 'stu-desk', role: 'group', 'aria-label': t('composerLabel') },
             brandName
               ? h(
                   'button',
@@ -2185,21 +2349,52 @@ window.__ModuleLoader__.load({
                   format(t('brandChip'), { name: brandName }),
                 )
               : null,
-            h('h2', { className: 'stu-ask', id: 'stu-home-question' }, t('briefQuestion')),
-            h('label', { className: 'stu-desklabel', htmlFor: 'stu-brief' }, t('brief')),
+            /*
+             * The display line is the sentence the person is writing, not a
+             * question about the page: "Create me [a deck] about", with the
+             * field underneath continuing it. The chosen noun is drawn as
+             * text and the real select lies transparent over it, so the
+             * sentence is laid out at the width of the words rather than at
+             * the width of the longest option. The select keeps the name, the
+             * value and the keyboard; the visible words are its label.
+             */
+            h(
+              'div',
+              { className: 'stu-create' },
+              h('span', { className: 'stu-create-word' }, t('createMeLead')),
+              h(
+                'span',
+                { className: 'stu-kind' },
+                h('span', { className: 'stu-kindlabel', 'aria-hidden': 'true' }, t(activeKindLabel)),
+                h(
+                  'select',
+                  {
+                    className: 'stu-kindselect',
+                    'aria-label': t('kindLabel'),
+                    value: activeKind,
+                    onChange: (event) => onKind(event.target.value),
+                  },
+                  ...KIND_OPTIONS.map((option) =>
+                    h('option', { key: option.value, value: option.value }, t(option.label)),
+                  ),
+                ),
+              ),
+              h('span', { className: 'stu-create-word' }, t('createMeMid')),
+            ),
             h('textarea', {
               id: 'stu-brief',
               className: 'stu-brief',
               rows: 4,
+              'aria-label': t('brief'),
               value: typeof brief === 'string' ? brief : '',
-              placeholder: t('briefExample'),
+              placeholder: t('aboutPlaceholder'),
               onChange: (event) => onBrief(event.target.value),
             }),
             h('div', { className: 'stu-deskrule' }),
             h(
               'div',
               { className: 'stu-deskfoot' },
-              h('p', { className: 'stu-note', id: 'stu-draft-note' }, canDraft ? t('draftNote') : t('draftUnavailable')),
+              h('p', { className: 'stu-note', id: 'stu-draft-note' }, note),
               h(
                 'button',
                 {
@@ -2341,6 +2536,8 @@ window.__ModuleLoader__.load({
       const [reloadKey, setReloadKey] = useState(0);
       const [selected, setSelected] = useState(null);
       const [brief, setBrief] = useState('');
+      /* The sentence composer's chosen kind; 'auto' lets the studio choose. */
+      const [kind, setKind] = useState('auto');
       const [draftError, setDraftError] = useState(null);
       const [previewing, setPreviewing] = useState(null);
       const [brandName, setBrandName] = useState(null);
@@ -2452,8 +2649,8 @@ window.__ModuleLoader__.load({
       const report = useCallback((result) => setDraftError(result.ok ? null : result), []);
       const draftNow = useCallback(() => {
         if (typeof brief !== 'string' || !brief.trim()) return;
-        report(draftFrom(workspace, freeBrief(brief, brandName), t));
-      }, [workspace, brief, brandName, t, report]);
+        report(draftFrom(workspace, briefFrom(kind, brief, brandName), t));
+      }, [workspace, brief, kind, brandName, t, report]);
       const quick = useCallback(
         (module) => report(draftFrom(workspace, quickStart(module, brandName), t)),
         [workspace, brandName, t, report],
@@ -2540,6 +2737,8 @@ window.__ModuleLoader__.load({
               error,
               brief,
               onBrief: setBrief,
+              kind,
+              onKind: setKind,
               onDraft: draftNow,
               canDraft: Boolean(workspace),
               onQuick: quick,
@@ -2653,6 +2852,7 @@ window.__ModuleLoader__.load({
         en,
         format,
         freeBrief,
+        briefFrom,
         quickStart,
         makeLike,
         templateBrief,
@@ -2688,6 +2888,7 @@ window.__ModuleLoader__.load({
         WorkDetail,
         ErrorRow,
         quickStarts: QUICK_STARTS,
+        kindOptions: KIND_OPTIONS,
         wallSheets: WALL_SHEETS,
         specimens: SPECIMENS,
         templateCards: TEMPLATE_CARDS,

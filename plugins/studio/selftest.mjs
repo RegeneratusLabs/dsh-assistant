@@ -843,6 +843,73 @@ assert.match(free.trim().split('\n').at(-1), /^This is a starting point — edit
 assert.match(L.freeBrief('stop here!'), /design task is: stop here!\n/, 'existing punctuation is not doubled');
 assert.equal(L.freeBrief('   '), '', 'an empty brief builds nothing');
 
+/* The sentence composer's brief: leaving the choice alone is today's free
+   brief byte for byte, a named kind says the noun up front, and an empty topic
+   builds nothing for either. */
+assert.equal(
+  L.briefFrom('auto', 'a poster for the harvest fair'),
+  L.freeBrief('a poster for the harvest fair'),
+  'auto is the free brief, unchanged',
+);
+assert.equal(L.briefFrom('', 'a poster for the harvest fair'), L.freeBrief('a poster for the harvest fair'));
+assert.equal(
+  L.briefFrom('wobble', 'a poster for the harvest fair'),
+  L.freeBrief('a poster for the harvest fair'),
+  'an unknown kind is not a choice a person can make, so the studio chooses',
+);
+assert.equal(L.briefFrom('auto', '   '), '', 'an empty topic builds nothing');
+assert.equal(L.briefFrom('deck', '   '), '', 'an empty topic builds nothing for a named kind either');
+const deckFrom = L.briefFrom('deck', 'the team offsite');
+assert.match(
+  deckFrom,
+  /^Use the studio skill to make a deck\.\n\nThe design task is: the team offsite\.\n\n/,
+  'a named kind uses the same task line as the free brief',
+);
+assert.match(deckFrom, /three directions/i, 'the gate still happens in chat');
+assert.match(deckFrom, /save it to my works/i, 'the result is still saved');
+assert.match(
+  deckFrom,
+  /\n\nFollow the studio process: [^\n]+\nWhen the design is ready, save it to my works\.\n/,
+  'the process and the save line keep the free brief shape',
+);
+assert.ok(!/video in this conversation/i.test(deckFrom), 'the video note belongs to motion only');
+assert.match(L.briefFrom('infographic', 'where our water goes'), /^Use the studio skill to make an infographic\./);
+assert.match(L.briefFrom('motion', 'our spring sale'), /video in this conversation/i, 'motion says the piece arrives as a video');
+assert.match(
+  L.briefFrom('deck', 'the team offsite', 'Harvest Studio'),
+  /Follow my saved brand kit \(Harvest Studio\)\./,
+  'a saved kit adds its one line',
+);
+assert.match(L.briefFrom('deck', 'stop here!'), /The design task is: stop here!\n/, 'existing punctuation is not doubled');
+assert.ok(!/studio_library|\bmodule\b|[<>]/.test(deckFrom), 'no internal vocabulary or angle-bracket placeholder');
+assert.match(deckFrom.trim().split('\n').at(-1), /^This is a starting point — edit it before sending\.$/, 'ends with the edit hint');
+/* Pasted paragraphs keep their boundaries; wrapped lines and other runs of
+   whitespace still collapse inside their paragraph. */
+const pastedDeck = L.briefFrom(
+  'deck',
+  'the team offsite\n\nAudience: the whole company.\nKeep it to six slides.\n\nTone: warm.',
+);
+assert.match(
+  pastedDeck,
+  /The design task is: the team offsite\.\n\nAudience: the whole company\. Keep it to six slides\.\n\nTone: warm\.\n\n/,
+  'a blank line stays a paragraph; a wrapped line joins its paragraph',
+);
+assert.equal(
+  L.briefFrom('auto', 'first paragraph\n\nsecond paragraph'),
+  L.freeBrief('first paragraph\n\nsecond paragraph'),
+  'the free brief keeps paragraphs too, and auto is still byte for byte',
+);
+assert.match(
+  L.freeBrief('first line\nsecond line'),
+  /The design task is: first line second line\.\n/,
+  'a plain paste with one newline is one paragraph',
+);
+assert.match(
+  L.freeBrief('no full stop\n\nsecond'),
+  /The design task is: no full stop\.\n\nsecond\.\n/,
+  'the last paragraph gets the full stop, not the paste',
+);
+
 for (const module of ['deck', 'web', 'motion', 'infographic']) {
   const prompt = L.quickStart(module);
   assert.match(prompt, /studio skill/i, `${module} names the skill`);
@@ -1027,13 +1094,13 @@ const readyHome = homeFor('a deck for the offsite', () => draftCalls.push(L.free
 const area = findElement(readyHome, (element) => element.type === 'textarea');
 assert.equal(area.props.readOnly, undefined, 'the composer is editable');
 assert.equal(area.props.value, 'a deck for the offsite');
-// The display type asks the question; the field carries a worked example, so
-// the heading and the placeholder never say the same sentence (the old pin
-// held the question on both).
-assert.equal(area.props.placeholder, 'briefExample', 'the field carries a worked example');
-assert.ok(L.en.briefExample && L.en.briefQuestion, 'both Home strings exist');
-assert.notEqual(L.en.briefExample, L.en.briefQuestion, 'the heading and the field say different things');
-assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, 'briefPlaceholder'), 'the question moved out of the placeholder');
+// The display line is the sentence; the field carries the worked example of
+// the thing that follows "about". The old question keys retire.
+assert.equal(area.props.placeholder, 'aboutPlaceholder', 'the field carries a worked example');
+assert.equal(area.props['aria-label'], 'brief', 'the field keeps its own accessible name');
+assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, 'briefPlaceholder'), 'the old placeholder key is gone');
+assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, 'briefQuestion'), 'the question key retires');
+assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, 'briefExample'), 'the old example key retires with it');
 assert.equal(typeof area.props.onChange, 'function', 'typing updates the page');
 const primary = findElement(readyHome, (element) => element.type === 'button' && element.props.className === 'stu-primary');
 assert.equal(primary.props.disabled, false, 'Draft it is enabled for a non-empty brief');
@@ -1047,20 +1114,107 @@ assert.equal(draftCalls.length, 1, 'Draft it calls the draft action');
 const emptyHome = homeFor('   ', () => draftCalls.push('called'));
 const emptyPrimary = findElement(emptyHome, (element) => element.type === 'button' && element.props.className === 'stu-primary');
 assert.equal(emptyPrimary.props.disabled, true, 'Draft it is off for an empty brief');
+const emptyNote = findElement(emptyHome, (element) => element.props?.id === 'stu-draft-note');
+assert.equal(emptyNote.children[0], 'aboutHint', 'the empty desk explains the disabled action');
+assert.notEqual(emptyNote.children[0], 'draftNote', 'the promise line waits until there are words');
+const noServiceHome = L.HomeView({
+  works: [],
+  status: 'ready',
+  error: null,
+  brief: 'a deck for the offsite',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: false,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  t: (key) => key,
+});
+const noServiceNote = findElement(noServiceHome, (element) => element.props?.id === 'stu-draft-note');
+assert.equal(noServiceNote.children[0], 'draftUnavailable', 'a page without drafting says so, not the topic hint');
+assert.equal(
+  findElement(noServiceHome, (element) => element.type === 'button' && element.props.className === 'stu-primary').props.disabled,
+  true,
+);
 
 /* Home is the studio's front room: the nine pinned sheets as a wall, the
    composer standing in it, the honesty note pinned beside the desk, and four
    specimen-backed quick starts that still open the prefilled conversation. */
 const wallSection = findElement(readyHome, (element) => element.props?.className === 'stu-wall');
 assert.ok(wallSection, 'Home opens on the wall');
-assert.equal(wallSection.props['aria-labelledby'], 'stu-home-question', 'the wall is named by the composer question');
-const question = findElement(readyHome, (element) => element.props?.id === 'stu-home-question');
-assert.equal(question.type, 'h2', 'the question is display type, not a label');
-assert.equal(question.props.className, 'stu-ask');
-assert.equal(question.children[0], 'briefQuestion');
 const desk = findElement(readyHome, (element) => element.props?.className === 'stu-desk');
 assert.ok(desk, 'the composer is the desk card standing in the wall');
+assert.equal(desk.props.role, 'group', 'the desk is a named group, so region navigation reaches it');
+assert.equal(desk.props['aria-label'], 'composerLabel', 'the group has a dictionary name');
 assert.ok(findElement(desk, (element) => element.type === 'textarea'), 'the desk holds the brief field');
+assert.equal(findElements(desk, (element) => element.type === 'h2').length, 0, 'no question heading is left on the desk');
+
+/* The desk's display line is the sentence itself: "Create me [kind] about",
+   with a real select inside it and the topic field underneath. */
+const createLine = findElement(desk, (element) => element.props?.className === 'stu-create');
+assert.ok(createLine, 'the desk opens with the sentence composer');
+assert.equal(
+  findElements(createLine, (element) => element.props?.className === 'stu-create-word')
+    .map((word) => word.children[0])
+    .join(','),
+  'createMeLead,createMeMid',
+  'the sentence reads "Create me … about"',
+);
+const kindSelect = findElement(desk, (element) => element.type === 'select');
+assert.ok(kindSelect, 'the sentence carries a real select');
+assert.equal(kindSelect.props['aria-label'], 'kindLabel', 'the select names itself for AT');
+assert.equal(kindSelect.props.value, 'auto', 'the studio chooses by default');
+const kindWord = findElement(desk, (element) => element.props?.className === 'stu-kindlabel');
+assert.ok(kindWord, 'the chosen noun is drawn as text behind the control');
+assert.equal(kindWord.children[0], 'optionAuto', 'the drawn noun is the default choice');
+assert.equal(kindWord.props['aria-hidden'], 'true', 'the span is the drawing; the select is the control');
+const kindChoices = findElements(kindSelect, (element) => element.type === 'option');
+assert.equal(kindChoices.length, 7, 'seven choices: the studio plus six kinds');
+assert.equal(
+  kindChoices.map((choice) => choice.props.value).join(','),
+  'auto,poster,social,website,deck,motion,infographic',
+  'the six kinds are the template ids, in plan order, after the studio choice',
+);
+assert.equal(
+  kindChoices.map((choice) => choice.children[0]).join(','),
+  'optionAuto,kindPoster,kindSocial,kindWebsite,kindDeck,kindMotion,kindInfographic',
+  'every choice goes through the dictionary',
+);
+for (const choice of kindChoices) {
+  assert.ok(Object.prototype.hasOwnProperty.call(dictionary, choice.children[0]), `ui.${choice.children[0]} exists`);
+}
+const kindCalls = [];
+const chosenHome = L.HomeView({
+  works: [],
+  status: 'ready',
+  error: null,
+  brief: '',
+  onBrief: () => {},
+  kind: 'deck',
+  onKind: (next) => kindCalls.push(next),
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  t: (key) => key,
+});
+const chosenSelect = findElement(chosenHome, (element) => element.type === 'select');
+assert.equal(chosenSelect.props.value, 'deck', 'the chosen kind is what the select shows');
+assert.equal(
+  findElement(chosenHome, (element) => element.props?.className === 'stu-kindlabel').children[0],
+  'kindDeck',
+  'the drawn noun follows the choice',
+);
+chosenSelect.props.onChange({ target: { value: 'infographic' } });
+assert.deepEqual(kindCalls, ['infographic'], 'choosing a kind updates the page');
+assert.equal(
+  findElements(readyHome, (element) => element.type === 'label').length,
+  0,
+  'the sentence is the visible label; the field carries its own accessible name',
+);
 
 const sheets = findElements(wallSection, (element) => element.type === L.WallSheet);
 assert.equal(sheets.length, 9, 'the wall hangs nine sheets');
@@ -1116,6 +1270,11 @@ assert.match(css, /\.stu-primary:disabled \{ opacity: \.5; cursor: default; \}/,
 assert.match(css, /\.stu-brief \{[^}]*min-height: 92px;[^}]*resize: vertical;/, 'the brief field still grows with its text');
 assert.ok(!/\.stu-brief \{[^}]*resize: none;/.test(css), 'the brief field is not locked');
 assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*?\.stu-sheets > \.stu-sheet:nth-child\(n\+6\) \{ display: none; \}/, 'a phone-width panel shows the five front sheets');
+assert.match(css, /\.stu-kindselect \{[^}]*position: absolute; inset: 0; width: 100%; height: 100%;/, 'the select lies over the drawn noun');
+assert.match(css, /\.stu-kindselect \{[^}]*opacity: 0;/, 'the select is transparent; the drawn noun is what a person sees');
+assert.match(css, /\.stu-kind:focus-within \.stu-kindlabel \{\s*outline: 2px solid var\(--dsw-alias-brand-primary, #3b6ef6\); outline-offset: 2px;/, 'the focus ring lands on the visible words');
+assert.match(css, /\.stu-kind::after \{[^}]*right: 0\.6em;/, 'the caret sits on the underline tail, not past the box');
+assert.ok(!/field-sizing/.test(css), 'no engine-dependent sizing is needed for the inline width');
 assert.match(css, /\.stu-hint \{ margin: 0; font-size: 12\.5px; line-height: 1\.5; color: var\(--dsw-alias-label-secondary, #6b7280\); \}/, 'hints clear the type floor in readable ink');
 assert.ok(!/\.stu-hint \{[^}]*label-tertiary/.test(css), 'no hint sits in the below-AA tertiary ink');
 const sheetImage = L.Specimen({ name: L.wallSheets[0].specimen, t: (key) => key, loading: 'eager' });
@@ -2279,15 +2438,52 @@ assert.equal(galleryError.props.message, 'draftFailed');
 assert.equal(galleryError.props.detail, 'boom');
 assert.ok(!/fetch\(specimenUrl/.test(client), 'the gallery loads images through img src, not a fetch effect');
 
-/* Every string the wall adds lives in both dictionaries. The parity check
-   above compares the whole dictionary; this names Home's keys so a
-   half-added line fails with the key in the sentence. */
-for (const key of ['briefQuestion', 'briefExample', 'quickIntro', 'sampleTag', 'wallNoteTitle', 'wallNoteBody']) {
+/* Every string Home adds lives in both dictionaries. The parity check above
+   compares the whole dictionary; this names Home's keys so a half-added line
+   fails with the key in the sentence. The retired question keys must not
+   linger in either half. */
+for (const key of [
+  'composerLabel',
+  'createMeLead',
+  'createMeMid',
+  'kindLabel',
+  'optionAuto',
+  'kindPoster',
+  'kindSocial',
+  'kindWebsite',
+  'kindDeck',
+  'kindMotion',
+  'kindInfographic',
+  'aboutPlaceholder',
+  'aboutHint',
+  'quickIntro',
+  'sampleTag',
+  'wallNoteTitle',
+  'wallNoteBody',
+]) {
   assert.ok(Object.prototype.hasOwnProperty.call(dictionary, key), `locale/en.json needs ui.${key}`);
   assert.equal(L.en[key], dictionary[key], `ui.${key} matches the page dictionary`);
 }
-assert.ok(!cjk.test([L.en.briefQuestion, L.en.briefExample, L.en.wallNoteTitle, L.en.wallNoteBody].join(' ')), 'Home copy is English');
+for (const retired of ['briefQuestion', 'briefExample', 'briefPlaceholder']) {
+  assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, retired), `ui.${retired} is retired`);
+  assert.ok(!Object.prototype.hasOwnProperty.call(L.en, retired), `the page dictionary drops ${retired}`);
+}
+assert.ok(
+  !cjk.test(
+    [L.en.createMeLead, L.en.createMeMid, L.en.aboutPlaceholder, L.en.kindInfographic, L.en.wallNoteBody].join(' '),
+  ),
+  'Home copy is English',
+);
 assert.equal(dictionary.sampleTag, 'Sample', 'a sheet is labelled with a sentence-case word, not a code');
+assert.equal(dictionary.brief, "Brief — what it's about", 'the field names the about as well as the brief');
+assert.equal(dictionary.composerLabel, 'the composer', 'the desk group has a plain name');
+assert.equal(dictionary.aboutHint, "Type what it's about — a few words is enough.", 'the empty desk says what to do');
+assert.match(dictionary.aboutPlaceholder, /paste in\.$/, 'the example invites a paste');
+assert.ok(!/file/i.test(dictionary.aboutPlaceholder), 'no attach affordance is promised');
+assert.equal(dictionary.quickWeb, 'A one-page website', 'the quick start, the gallery and the dropdown share one noun');
+const noun = (text) => String(text).replace(/^(a|an|the)\s+/i, '').toLowerCase();
+assert.equal(noun(dictionary.quickWeb), noun(dictionary.tplWebsite), 'the chip and the gallery title are the same noun');
+assert.equal(noun(dictionary.kindWebsite), noun(dictionary.tplWebsite), 'the sentence uses the same noun with its article');
 pass('P4 client: specimen map parity, template + workflow prompts both brand shapes, gallery render, Home affordance, locale');
 
 /* ── the page's effects: a living closure, not a dead one ─────────────────── */
@@ -2632,6 +2828,37 @@ assert.ok(
   galleryWorkspace.calls.every((call) => call.options.whenDraftExists === 'replace'),
   'a quick start replaces the draft and never sends',
 );
+
+/* The sentence composer, end to end through the live page: choosing a kind and
+   typing the topic drafts exactly the built prompt, brand line included, and
+   still only asks for a conversation. */
+const composerHome = findElement(hookedRuntime.tree(), (element) => element.type === hookedClient.__logic.HomeView);
+assert.ok(composerHome, 'Home is still on screen');
+composerHome.props.onKind('deck');
+const homeAfterKind = findElement(hookedRuntime.tree(), (element) => element.type === hookedClient.__logic.HomeView);
+assert.equal(homeAfterKind.props.kind, 'deck', 'the choice lives in the page');
+const composerField = findElement(
+  hookedClient.__logic.HomeView({ ...homeAfterKind.props }),
+  (element) => element.type === 'textarea',
+);
+composerField.props.onChange({ target: { value: 'the team offsite' } });
+const homeAfterTopic = findElement(hookedRuntime.tree(), (element) => element.type === hookedClient.__logic.HomeView);
+assert.equal(homeAfterTopic.props.brief, 'the team offsite', 'the topic lives in the page');
+const composerDraft = findElement(
+  hookedClient.__logic.HomeView({ ...homeAfterTopic.props }),
+  (element) => element.type === 'button' && element.props?.className === 'stu-primary',
+);
+assert.equal(composerDraft.props.disabled, false, 'a typed topic enables Draft it');
+galleryWorkspace.calls.length = 0;
+composerDraft.props.onClick();
+assert.equal(galleryWorkspace.calls.length, 1, 'Draft it asks for one conversation');
+assert.equal(
+  galleryWorkspace.calls[0].options.prompt,
+  hookedClient.__logic.briefFrom('deck', 'the team offsite', 'Harvest Studio'),
+  'Draft it sends the concrete-kind prompt with the brand line',
+);
+assert.equal(galleryWorkspace.calls[0].options.whenDraftExists, 'replace');
+
 /* Leave the page on the gallery for the no-service case below. */
 findElement(
   hookedRuntime.tree(),
