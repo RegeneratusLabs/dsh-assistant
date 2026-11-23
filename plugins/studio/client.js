@@ -4,11 +4,14 @@
  * One left-sidebar entry (`sidebar.panellist`, id `studio`) and the page it
  * selects (`main`, key `studio`). Four views over one studio:
  *
- *  - **Home** — the brief composer, a quick-starts row, and the most recent
- *    works. Draft it asks the Workspace service for a new conversation whose
- *    composer already holds the brief; it never sends, so the user still reads
- *    and edits before the studio skill runs in chat. A saved brand kit gets a
- *    chip here, and the drafted prompt asks the studio to follow it.
+ *  - **Home** — the studio's front room: nine pinned sample sheets as a wall,
+ *    the brief composer standing in it as the one raised white card, the
+ *    honesty note pinned beside it, four specimen-backed quick starts, and the
+ *    most recent works. Draft it asks the Workspace service for a new
+ *    conversation whose composer already holds the brief; it never sends, so
+ *    the user still reads and edits before the studio skill runs in chat. A
+ *    saved brand kit gets a chip on the desk, and the drafted prompt asks the
+ *    studio to follow it.
  *  - **Works** — the library the Host keeps, as a thumbnail grid. A tile with no
  *    thumbnail gets a placeholder; selecting one shows its details with the
  *    artifact path, an in-page preview, PNG/PDF export buttons, and "make one
@@ -53,14 +56,6 @@ window.__ModuleLoader__.load({
     /** The Home strip is a glance, not the library; four tiles is the glance. */
     const RECENT_LIMIT = 4;
 
-    /** The quick starts, in the order the page shows them, and the module each names. */
-    const QUICK_STARTS = [
-      { key: 'quickDeck', module: 'deck' },
-      { key: 'quickWeb', module: 'web' },
-      { key: 'quickMotion', module: 'motion' },
-      { key: 'quickInfographic', module: 'infographic' },
-    ];
-
     const en = {
       panel: 'Studio',
       home: 'Home',
@@ -68,15 +63,24 @@ window.__ModuleLoader__.load({
       views: 'Studio views',
       subtitle: 'Delivered designs, in one place.',
       brief: 'Brief',
-      briefPlaceholder: 'What should the studio make?',
+      /* Home's display type asks the question; the field carries a worked
+         example, so the heading and the placeholder never say the same thing. */
+      briefQuestion: 'What should the studio make?',
+      briefExample: 'A six-slide deck for the team offsite — warm, plain-spoken, no clip art.',
       draft: 'Draft it',
       draftNote: 'Opens a new conversation with the words written out — review, then send.',
       quickStarts: 'Quick starts',
+      quickIntro: 'Each one opens a prefilled conversation.',
       quickDeck: 'A deck',
       quickWeb: 'A landing page',
       quickMotion: 'A motion loop',
       quickInfographic: 'An infographic',
       seeTemplates: 'See all templates',
+      /* The wall is a wall of samples: the four front sheets wear this tag and
+         the note beside the composer captions the rest in one sentence. */
+      sampleTag: 'Sample',
+      wallNoteTitle: 'Nine sheets, one library.',
+      wallNoteBody: "Samples from the studio's style library — not your works.",
       templates: 'Templates',
       templatesIntro: 'Start from a finished kind of work, or a workflow that makes several pieces in one theme.',
       workflows: 'Workflows',
@@ -179,32 +183,44 @@ window.__ModuleLoader__.load({
 .stu-page {
   height: 100%; overflow: auto; display: flex; flex-direction: column;
   color: var(--dsw-alias-label-primary, #111827); font-family: inherit;
+  /*
+   * The two local tokens Home needs. The host has no elevation token and no
+   * dot-grid colour, so both are derived from the ink token rather than
+   * painted with a literal: a renamed or dark-mode token moves them with the
+   * palette instead of going stale. --stu-link is the host link colour mixed
+   * one step toward the ink, because the token alone is 4.2:1 at 14px.
+   */
+  --stu-wall-dot: color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 9%, transparent);
+  --stu-sheet-shadow: 0 10px 22px -10px color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 34%, transparent), 0 2px 5px color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 10%, transparent);
+  --stu-desk-shadow: 0 34px 70px -30px color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 50%, transparent), 0 8px 20px -12px color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 16%, transparent), 0 0 0 6px color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 55%, transparent);
+  --stu-card-shadow: 0 6px 14px -10px color-mix(in srgb, var(--dsw-alias-label-primary, #111827) 30%, transparent);
+  --stu-link: color-mix(in srgb, var(--dsw-alias-link, #3b6ef6) 75%, var(--dsw-alias-label-primary, #111827));
 }
 .stu-head {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 18px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24));
+  padding: 11px 22px; border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.42));
   background: var(--dsw-alias-bg-base, #fff);
 }
-.stu-head h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .01em; }
-.stu-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--dsw-alias-label-tertiary, #9ca3af); }
+.stu-head h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+.stu-sub { margin: 2px 0 0; font-size: 14px; color: var(--dsw-alias-label-secondary, #6b7280); }
 .stu-seg {
   display: flex; padding: 2px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 7px;
   background: var(--dsw-alias-bg-layer-1, rgba(127,127,127,.04));
 }
 .stu-seg button {
-  height: 22px; padding: 0 11px; border: 1px solid transparent; border-radius: 5px;
+  height: 24px; padding: 0 12px; border: 1px solid transparent; border-radius: 5px;
   background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
-  font: inherit; font-size: 12px; cursor: pointer;
+  font: inherit; font-size: 13px; cursor: pointer;
 }
 .stu-seg button[aria-pressed="true"] {
   background: var(--dsw-alias-bg-base, #fff); border-color: var(--dsw-alias-border-l1, rgba(127,127,127,.24));
   color: var(--dsw-alias-label-primary, #111827); font-weight: 600;
 }
 .stu-count {
-  margin-left: 5px; font-size: 10.5px; font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary, #9ca3af); font-weight: 400;
+  margin-left: 5px; font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary, #6b7280); font-weight: 400;
 }
 .stu-body {
   width: 100%; max-width: 1080px; margin: 0 auto; padding: 18px 22px 30px;
@@ -226,10 +242,12 @@ window.__ModuleLoader__.load({
   text-transform: uppercase; color: var(--dsw-alias-label-tertiary, #9ca3af);
 }
 .stu-brief {
-  width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box;
-  padding: 2px; border: 0; background: transparent; color: inherit;
-  font: inherit; font-size: 13px; line-height: 1.6;
+  width: 100%; min-height: 92px; resize: vertical; box-sizing: border-box;
+  margin: 6px 0 0; padding: 0; border: 0; background: transparent;
+  color: var(--dsw-alias-label-primary, #111827);
+  font: inherit; font-size: 15px; line-height: 1.55;
 }
+.stu-brief::placeholder { color: var(--dsw-alias-label-secondary, #6b7280); }
 .stu-page button:focus-visible, .stu-page a:focus-visible, .stu-page textarea:focus-visible,
 .stu-page input:focus-visible, .stu-page select:focus-visible,
 .stu-page iframe:focus-visible, .stu-detail:focus-visible, .stu-dialog:focus-visible,
@@ -240,7 +258,7 @@ window.__ModuleLoader__.load({
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24));
 }
-.stu-hint { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--dsw-alias-label-tertiary, #9ca3af); }
+.stu-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #6b7280); }
 .stu-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #6b7280); }
 .stu-primary {
   height: 30px; padding: 0 14px; border: 0; border-radius: 7px; cursor: pointer;
@@ -257,8 +275,8 @@ window.__ModuleLoader__.load({
 .stu-chip:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08)); }
 .stu-chip:disabled { opacity: .7; cursor: default; }
 .stu-link {
-  padding: 0; border: 0; background: none; color: var(--dsw-alias-link, #3b6ef6);
-  font: inherit; font-size: 12px; cursor: pointer;
+  padding: 0; border: 0; background: none; color: var(--stu-link);
+  font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
 }
 .stu-link:hover { text-decoration: underline; }
 .stu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
@@ -433,10 +451,215 @@ window.__ModuleLoader__.load({
   display: inline-flex; align-items: center; height: 22px; padding: 0 9px; margin-right: auto;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 999px;
   background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
-  font: inherit; font-size: 11px; cursor: pointer;
+  font: inherit; font-size: 12px; cursor: pointer;
   max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .stu-brandchip:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08)); }
+
+/*
+ * Home — the idea wall.
+ *
+ * The nine pinned sheets run past both edges of the band under a fade; the
+ * composer is a white desk card standing in the middle of them, and the note
+ * is pinned on the wall beside it. Everything is positioned from percentages
+ * so the composition keeps its proportions in a wider panel, and the two
+ * media queries below unwind it deliberately: the wall becomes a tidy tile
+ * grid with the composer full-width on top, never an overlap.
+ */
+.stu-wall {
+  position: relative; height: 628px; overflow: hidden; margin: 8px -22px 0;
+  background-image: radial-gradient(var(--stu-wall-dot) 1px, transparent 1px);
+  background-size: 16px 16px; background-position: 8px 8px;
+}
+.stu-wall::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--dsw-alias-bg-base, #fff));
+}
+.stu-sheets { position: absolute; inset: 0; }
+.stu-sheet {
+  position: absolute; margin: 0; overflow: hidden; border-radius: 7px;
+  aspect-ratio: 8 / 5; background: var(--dsw-alias-bg-base, #fff);
+  border: 1px solid var(--dsw-alias-bg-base, #fff);
+  box-shadow: var(--stu-sheet-shadow);
+}
+.stu-sheet img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stu-sample {
+  position: absolute; left: 8px; bottom: 8px; z-index: 2;
+  display: inline-flex; align-items: center; height: 21px; padding: 0 8px;
+  border-radius: 4px; background: var(--dsw-alias-toast-bg, #353636);
+  color: var(--dsw-alias-toast-label, #fff);
+  font-size: 12px; font-weight: 500; line-height: 1;
+}
+/* The nine places, measured from the approved composition on its 1048px band;
+   lefts and widths are shares of the band so a wider panel widens the wall
+   instead of leaving a gap. Every sheet carries a Sample tag: the wide query
+   below hides the five whose tag would be clipped or buried, and the note
+   beside the desk captions them. */
+.stu-w1 { left: -0.38%; top: 10px; width: 28.82%; transform: rotate(-2.4deg); z-index: 2; }
+.stu-w2 { left: 26.53%; top: -34px; width: 23.09%; transform: rotate(1.5deg); z-index: 1; }
+.stu-w3 { left: 71.95%; top: -36px; width: 27.67%; transform: rotate(2.2deg); z-index: 2; }
+.stu-w4 { left: 99.24%; top: 52px; width: 27.67%; transform: rotate(-1.7deg); z-index: 1; }
+.stu-w5 { left: -1.72%; top: 230px; width: 27.86%; transform: rotate(2deg); z-index: 1; }
+.stu-w6 { left: 84.35%; top: 236px; width: 28.44%; transform: rotate(-2deg); z-index: 2; }
+.stu-w7 { left: 0.95%; top: 468px; width: 25.19%; transform: rotate(-1.2deg); z-index: 2; }
+.stu-w8 { left: 25.19%; top: 440px; width: 25.57%; transform: rotate(1.4deg); z-index: 2; }
+.stu-w9 { left: 50.19%; top: 456px; width: 26.34%; transform: rotate(-1.6deg); z-index: 2; }
+/* The fixed composition's exceptions live here so the collapsed grid starts
+   from one rule for every sheet: w5's tag is nudged in rather than clipped,
+   and the five sheets that run off an edge or sit under a neighbour hand
+   their label to the note beside the desk. */
+@media (min-width: 1181px) {
+  .stu-wall .stu-w5 .stu-sample { left: 26px; }
+  .stu-sample-back { display: none; }
+}
+.stu-desk {
+  position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 6;
+  display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(452px, calc(100% - 48px)); padding: 22px 22px 18px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 16px;
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: var(--stu-desk-shadow);
+}
+.stu-desk .stu-brandchip { align-self: flex-start; margin: 0 0 14px; max-width: 100%; font-size: 12px; }
+.stu-ask {
+  margin: 0; font-size: 25px; line-height: 1.08; font-weight: 700; letter-spacing: -.028em;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+.stu-desklabel {
+  display: block; margin: 18px 0 0; font-size: 13px; font-weight: 600;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-deskrule { height: 1px; margin: 2px 0 0; background: var(--dsw-alias-border-l2, rgba(127,127,127,.42)); }
+.stu-deskfoot {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
+  margin-top: 13px;
+}
+.stu-desk .stu-note {
+  margin: 0; max-width: 298px; font-size: 14px; line-height: 1.45;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-desk .stu-primary {
+  flex: none; height: 40px; padding: 0 20px; border-radius: 9px; font-size: 14px;
+}
+/* The desk's action stays legible while it waits for something to draft; the
+   page-wide disabled rule keeps the rest of the page quieter. */
+.stu-desk .stu-primary:disabled { opacity: .7; }
+.stu-wallnote {
+  position: absolute; right: 2%; top: 452px; z-index: 4; width: 246px;
+  padding: 13px 14px 14px; box-sizing: border-box; transform: rotate(1.6deg);
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24)); border-radius: 8px;
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: var(--stu-sheet-shadow);
+}
+.stu-wallnote b {
+  display: block; font-size: 15px; font-weight: 700; letter-spacing: -.015em;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+.stu-wallnote span {
+  display: block; margin-top: 6px; font-size: 14px; line-height: 1.45;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-quick, .stu-recent { display: flex; flex-direction: column; }
+.stu-quick .stu-sechead, .stu-recent .stu-sechead { flex-wrap: wrap; row-gap: 4px; }
+.stu-quick h2, .stu-recent h2 {
+  margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.005em;
+  text-transform: none; color: var(--dsw-alias-label-primary, #111827);
+}
+.stu-qhint {
+  margin: 4px 0 0; font-size: 14px; line-height: 1.45;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-qcards {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 12px;
+}
+.stu-qcard {
+  margin: 0; display: flex; flex-direction: column; gap: 0; padding: 0;
+  border: 0; background: transparent; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.stu-qcard:disabled { opacity: .6; cursor: default; }
+.stu-qshot {
+  position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden;
+  border-radius: 10px; background: var(--dsw-alias-bg-layer-2, rgba(127,127,127,.10));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.24));
+  box-shadow: var(--stu-card-shadow);
+}
+.stu-qcard:hover .stu-qshot { border-color: var(--dsw-alias-border-l3, rgba(127,127,127,.5)); }
+.stu-qcard:hover .stu-qtitle, .stu-qcard:focus-visible .stu-qtitle { text-decoration: underline; }
+.stu-qshot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stu-qbody { display: flex; flex-direction: column; gap: 4px; padding: 9px 2px 0; }
+.stu-qtitle { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.stu-qtext { font-size: 14px; line-height: 1.45; color: var(--dsw-alias-label-secondary, #6b7280); }
+.stu-rail {
+  display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap;
+  margin-top: 12px; padding: 24px 26px;
+  border: 1px dashed var(--dsw-alias-border-l3, rgba(127,127,127,.5)); border-radius: 14px;
+  background: var(--dsw-alias-card-fill, rgba(127,127,127,.04));
+}
+.stu-rail-full {
+  display: block; padding: 14px; border-style: solid;
+  border-color: var(--dsw-alias-border-l1, rgba(127,127,127,.24));
+}
+.stu-railwait {
+  margin: 0; font-size: 14px; color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.stu-railsheets { position: relative; flex: none; width: 88px; height: 56px; }
+.stu-railsheets i {
+  position: absolute; inset: 0; display: block; border-radius: 5px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(127,127,127,.5));
+  background: var(--dsw-alias-bg-base, #fff);
+}
+.stu-railsheets i:nth-child(1) { transform: rotate(-7deg) translate(-5px, 3px); }
+.stu-railsheets i:nth-child(2) { transform: rotate(0deg); }
+.stu-railsheets i:nth-child(3) { transform: rotate(7deg) translate(5px, 3px); }
+.stu-railsheets i::after {
+  content: ""; position: absolute; left: 8px; right: 8px; top: 9px; height: 1px;
+  background: var(--dsw-alias-border-l2, rgba(127,127,127,.42));
+}
+.stu-railcopy b {
+  display: block; font-size: 16px; font-weight: 600; letter-spacing: -.01em;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+.stu-railcopy span {
+  display: block; margin-top: 5px; font-size: 14px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+}
+/* A narrower panel: the wall unwinds into a tidy grid, the desk goes on top. */
+@media (max-width: 1180px) {
+  .stu-wall {
+    height: auto; overflow: visible; padding: 0 22px 4px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .stu-wall::after { display: none; }
+  .stu-sheets { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  /* A sheet stays its tag's containing block in the grid, or the labels
+     escape to the band and pile up in its corner. */
+  .stu-sheet {
+    position: relative; left: auto; top: auto; width: auto; height: auto; transform: none;
+  }
+  .stu-desk { position: static; width: auto; transform: none; }
+  .stu-wallnote {
+    position: static; width: auto; max-width: 420px; transform: rotate(1.6deg);
+    justify-self: start; align-self: center; margin: 0 0 0 4px;
+  }
+  .stu-qcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  /* The room's door stacks: the title and its line, then the view tabs. */
+  .stu-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .stu-seg { align-self: flex-start; }
+  .stu-sheets { grid-template-columns: minmax(0, 1fr); }
+  /* On a phone-width panel nine full-width sheets push the composer's own
+     quick starts two screens down; the five front sheets and the note are the
+     glance, and the library is one click away. */
+  .stu-sheets > .stu-sheet:nth-child(n+6) { display: none; }
+  .stu-qcards { grid-template-columns: minmax(0, 1fr); }
+  .stu-deskfoot { flex-direction: column; align-items: stretch; gap: 12px; }
+  .stu-desk .stu-note { max-width: none; }
+  .stu-desk .stu-primary { width: 100%; }
+  .stu-wallnote { margin-left: 0; }
+}
 `;
 
     /** One stylesheet for the page, removed when the plugin unloads. */
@@ -835,6 +1058,42 @@ window.__ModuleLoader__.load({
       { id: 'deckArticle', title: 'wfDeckArticle', body: 'wfDeckArticleBody', specimen: SPECIMENS.deckArticle },
     ];
 
+    /*
+     * Home's four quick starts, in the order the page shows them: the module
+     * each names, the one-line description the gallery already uses for that
+     * kind of work, and the pinned sheet that card shows. They are the same
+     * prefilled conversations the text chips opened; the sheet is the card.
+     */
+    const QUICK_STARTS = [
+      { key: 'quickDeck', module: 'deck', body: 'tplDeckBody', specimen: SPECIMENS.deck },
+      { key: 'quickWeb', module: 'web', body: 'tplWebsiteBody', specimen: SPECIMENS.website },
+      { key: 'quickMotion', module: 'motion', body: 'tplMotionBody', specimen: SPECIMENS.motion },
+      { key: 'quickInfographic', module: 'infographic', body: 'tplInfographicBody', specimen: SPECIMENS.infographic },
+    ];
+
+    /**
+     * The nine sheets the wall hangs, in reading order, each with the class
+     * that places it in the collage. The pins are the ones the gallery already
+     * asks the Host for, so the wall adds no asset and no route.
+     *
+     * `tag` marks the four sheets the approved composition labels in its fixed
+     * collage: the other five run off an edge, sit under a neighbour, or stand
+     * behind the desk, where a tag would be clipped — the note beside the desk
+     * captions the whole wall there. Every sheet renders its tag, and the
+     * collapsed grid shows all of them.
+     */
+    const WALL_SHEETS = [
+      { place: 'w1', specimen: SPECIMENS.social, tag: true },
+      { place: 'w2', specimen: SPECIMENS.deck },
+      { place: 'w3', specimen: SPECIMENS.motion, tag: true },
+      { place: 'w4', specimen: SPECIMENS.coverMatrix },
+      { place: 'w5', specimen: SPECIMENS.website, tag: true },
+      { place: 'w6', specimen: SPECIMENS.infographic },
+      { place: 'w7', specimen: SPECIMENS.threeOutputs },
+      { place: 'w8', specimen: SPECIMENS.deckArticle, tag: true },
+      { place: 'w9', specimen: SPECIMENS.poster },
+    ];
+
     /** What each template makes, and the worked example the person overwrites. */
     const TEMPLATE_PROMPTS = {
       poster: {
@@ -1186,9 +1445,10 @@ window.__ModuleLoader__.load({
      * If the image cannot load — the plugin was installed without the skill
      * assets, or the pinned file was removed — the card falls back to the same
      * placeholder a work without a thumbnail uses, rather than a broken-image
-     * icon.
+     * icon. The wall's sheets are above the fold and load eagerly; everything
+     * below it waits, so opening Home does not pull thirteen images at once.
      */
-    function Specimen({ name, t }) {
+    function Specimen({ name, t, loading = 'lazy' }) {
       const [failed, setFailed] = useState(false);
       const src = specimenUrl(name);
       if (!src || failed) {
@@ -1198,7 +1458,7 @@ window.__ModuleLoader__.load({
           h(PictureGlyph),
         );
       }
-      return h('img', { src, alt: '', loading: 'lazy', onError: () => setFailed(true) });
+      return h('img', { src, alt: '', loading, onError: () => setFailed(true) });
     }
 
     /**
@@ -1821,10 +2081,73 @@ window.__ModuleLoader__.load({
 
     /* ── Home ─────────────────────────────────────────────────────────────── */
 
+    /*
+     * Home is the studio's front room: the nine pinned sheets as a wall, the
+     * brief composer standing in it as the one raised white plane, and the
+     * honesty note pinned beside the desk. Nothing here invents an image or a
+     * number — every sheet is a pinned sample from the style library, which is
+     * what the note and the Sample tags say.
+     */
+
+    /**
+     * One sheet on the wall: its pinned image, its place in the collage and its
+     * Sample tag. The tag is rendered on every sheet; in the fixed wide
+     * collage the five back sheets run past an edge or under a neighbour, so
+     * CSS hides their tag there and the note beside the desk captions them
+     * instead. In the collapsed grid every visible sheet keeps its own tag.
+     */
+    function WallSheet({ sheet, t }) {
+      return h(
+        'figure',
+        { className: `stu-sheet stu-${sheet.place}` },
+        h(Specimen, { name: sheet.specimen, t, loading: 'eager' }),
+        h(
+          'span',
+          { className: sheet.tag ? 'stu-sample' : 'stu-sample stu-sample-back', 'aria-hidden': 'true' },
+          t('sampleTag'),
+        ),
+      );
+    }
+
+    /**
+     * One quick start as a specimen-backed card. It opens the same prefilled
+     * conversation the old text chip did — the sheet is the card, not a
+     * decorative thumbnail — and it still never sends.
+     */
+    function QuickCard({ item, canDraft, onQuick, t }) {
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'stu-qcard',
+          disabled: !canDraft,
+          title: canDraft ? undefined : t('draftUnavailable'),
+          onClick: () => onQuick(item.module),
+        },
+        h(
+          'span',
+          { className: 'stu-qshot' },
+          h(Specimen, { name: item.specimen, t, loading: 'lazy' }),
+          h('span', { className: 'stu-sample', 'aria-hidden': 'true' }, t('sampleTag')),
+        ),
+        h(
+          'span',
+          { className: 'stu-qbody' },
+          h('span', { className: 'stu-qtitle' }, t(item.key)),
+          h('span', { className: 'stu-qtext' }, t(item.body)),
+        ),
+      );
+    }
+
     /**
      * The composer is controlled by the page and never sends: `onDraft` asks for
      * a prefilled conversation, and the button says why it is off rather than
      * pretending to work when the Workspace service is missing.
+     *
+     * The display type asks the question and the field carries a worked
+     * example, so the heading and the placeholder never say the same sentence.
+     * The promise line keeps the id `stu-draft-note` so Draft it stays
+     * described by it.
      */
     function HomeView({
       works,
@@ -1845,98 +2168,126 @@ window.__ModuleLoader__.load({
     }) {
       const recents = recentWorks(works);
       const ready = canDraft && typeof brief === 'string' && brief.trim().length > 0;
+      const hasWorks = recents.length > 0;
       return h(
         React.Fragment,
         null,
         h(
           'section',
-          { className: 'stu-card' },
-          brandName
-            ? h(
-                'button',
-                { type: 'button', className: 'stu-brandchip', title: t('brandChipTitle'), onClick: onBrand },
-                format(t('brandChip'), { name: brandName }),
-              )
-            : null,
-          h('label', { className: 'stu-label', htmlFor: 'stu-brief' }, t('brief')),
-          h('textarea', {
-            id: 'stu-brief',
-            className: 'stu-brief',
-            rows: 4,
-            value: typeof brief === 'string' ? brief : '',
-            placeholder: t('briefPlaceholder'),
-            onChange: (event) => onBrief(event.target.value),
-          }),
+          { className: 'stu-wall', 'aria-labelledby': 'stu-home-question' },
           h(
             'div',
-            { className: 'stu-composerfoot' },
-            h('p', { className: 'stu-note', id: 'stu-draft-note' }, canDraft ? t('draftNote') : t('draftUnavailable')),
+            { className: 'stu-desk' },
+            brandName
+              ? h(
+                  'button',
+                  { type: 'button', className: 'stu-brandchip', title: t('brandChipTitle'), onClick: onBrand },
+                  format(t('brandChip'), { name: brandName }),
+                )
+              : null,
+            h('h2', { className: 'stu-ask', id: 'stu-home-question' }, t('briefQuestion')),
+            h('label', { className: 'stu-desklabel', htmlFor: 'stu-brief' }, t('brief')),
+            h('textarea', {
+              id: 'stu-brief',
+              className: 'stu-brief',
+              rows: 4,
+              value: typeof brief === 'string' ? brief : '',
+              placeholder: t('briefExample'),
+              onChange: (event) => onBrief(event.target.value),
+            }),
+            h('div', { className: 'stu-deskrule' }),
             h(
-              'button',
-              {
-                type: 'button',
-                className: 'stu-primary',
-                disabled: !ready,
-                'aria-describedby': 'stu-draft-note',
-                onClick: onDraft,
-              },
-              t('draft'),
-            ),
-          ),
-        ),
-        h(
-          'section',
-          { className: 'stu-section' },
-          h(
-            'div',
-            { className: 'stu-sechead' },
-            h('h2', null, t('quickStarts')),
-            h('button', { type: 'button', className: 'stu-link', onClick: onSeeTemplates }, t('seeTemplates')),
-          ),
-          h(
-            'div',
-            { className: 'stu-chips' },
-            ...QUICK_STARTS.map(({ key, module }) =>
+              'div',
+              { className: 'stu-deskfoot' },
+              h('p', { className: 'stu-note', id: 'stu-draft-note' }, canDraft ? t('draftNote') : t('draftUnavailable')),
               h(
                 'button',
                 {
                   type: 'button',
-                  className: 'stu-chip',
-                  key,
-                  disabled: !canDraft,
-                  title: canDraft ? undefined : t('draftUnavailable'),
-                  onClick: () => onQuick(module),
+                  className: 'stu-primary',
+                  disabled: !ready,
+                  'aria-describedby': 'stu-draft-note',
+                  onClick: onDraft,
                 },
-                t(key),
+                t('draft'),
               ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'stu-sheets' },
+            ...WALL_SHEETS.map((sheet) => h(WallSheet, { key: sheet.place, sheet, t })),
+            /* The note lives in the wall's own container so the collapsed
+               grid can pin it beside the last sheet instead of leaving a
+               half-width hole and stranding the caption under the wall. */
+            h(
+              'aside',
+              { className: 'stu-wallnote' },
+              h('b', null, t('wallNoteTitle')),
+              h('span', null, t('wallNoteBody')),
             ),
           ),
         ),
         h(
           'section',
-          { className: 'stu-section' },
+          { className: 'stu-quick', 'aria-labelledby': 'stu-quick-title' },
           h(
             'div',
             { className: 'stu-sechead' },
-            h('h2', null, t('recent')),
-            works.length ? h('button', { type: 'button', className: 'stu-link', onClick: onSeeAll }, t('seeAll')) : null,
+            h(
+              'div',
+              null,
+              h('h2', { id: 'stu-quick-title' }, t('quickStarts')),
+              h('p', { className: 'stu-qhint' }, t('quickIntro')),
+            ),
+            h('button', { type: 'button', className: 'stu-link', onClick: onSeeTemplates }, t('seeTemplates')),
+          ),
+          h(
+            'div',
+            { className: 'stu-qcards' },
+            ...QUICK_STARTS.map((item) => h(QuickCard, { key: item.key, item, canDraft, onQuick, t })),
+          ),
+        ),
+        h(
+          'section',
+          { className: 'stu-recent', 'aria-labelledby': 'stu-recent-title' },
+          h(
+            'div',
+            { className: 'stu-sechead' },
+            h('h2', { id: 'stu-recent-title' }, t('recent')),
+            hasWorks ? h('button', { type: 'button', className: 'stu-link', onClick: onSeeAll }, t('seeAll')) : null,
           ),
           status === 'error'
             ? h(ErrorRow, { message: t('loadFailed'), detail: error, onRetry, t })
-            : status === 'loading'
-              ? h('p', { className: 'stu-muted', role: 'status', 'aria-busy': true }, t('loading'))
-              : recents.length
-                ? h(
-                    'div',
-                    { className: 'stu-recents' },
-                    ...recents.map((work) => h(WorkTile, { key: work.id, work, selected: false, onSelect: onOpenWork, t })),
-                  )
-                : h(
-                    React.Fragment,
-                    null,
-                    h('p', { className: 'stu-muted' }, t('emptyRecent')),
-                    h('p', { className: 'stu-hint' }, t('askInChat')),
-                  ),
+            : h(
+                'div',
+                { className: hasWorks ? 'stu-rail stu-rail-full' : 'stu-rail' },
+                status === 'loading'
+                  ? h('p', { className: 'stu-railwait', role: 'status', 'aria-busy': true }, t('loading'))
+                  : hasWorks
+                    ? h(
+                        'div',
+                        { className: 'stu-recents' },
+                        ...recents.map((work) => h(WorkTile, { key: work.id, work, selected: false, onSelect: onOpenWork, t })),
+                      )
+                    : h(
+                        React.Fragment,
+                        null,
+                        h(
+                          'div',
+                          { className: 'stu-railsheets', 'aria-hidden': 'true' },
+                          h('i'),
+                          h('i'),
+                          h('i'),
+                        ),
+                        h(
+                          'div',
+                          { className: 'stu-railcopy' },
+                          h('b', null, t('emptyRecent')),
+                          h('span', null, t('askInChat')),
+                        ),
+                      ),
+              ),
         ),
       );
     }
@@ -2330,10 +2681,14 @@ window.__ModuleLoader__.load({
         TemplatesView,
         GalleryCard,
         Specimen,
+        QuickCard,
+        WallSheet,
         HomeView,
+        WorkTile,
         WorkDetail,
         ErrorRow,
         quickStarts: QUICK_STARTS,
+        wallSheets: WALL_SHEETS,
         specimens: SPECIMENS,
         templateCards: TEMPLATE_CARDS,
         workflowCards: WORKFLOW_CARDS,

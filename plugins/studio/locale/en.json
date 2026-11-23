@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Studio",
-    "description": "The design studio's page: a brief composer that opens a prefilled conversation, quick starts for a deck, landing page, motion loop or infographic, a template gallery of finished kinds of work with one-click starting prompts, workflows that turn one brief into several pieces in one theme, the saved brand kit that steers every draft, and the works library of delivered designs. Each work shows its type, theme and file path, previews HTML in place, exports to PNG or PDF, and can seed a new work in the same visual language. The brand view keeps a name, role-tagged colors, fonts, tone and an optional logo, checks text contrast against WCAG AA while you edit, and refuses to save a kit whose text cannot be read on its ground color. Everything is kept locally under the profile's studio directory."
+    "description": "The design studio's page: a brief composer standing in a wall of nine pinned sample sheets, opening a prefilled conversation; specimen-backed quick starts for a deck, landing page, motion loop or infographic; a template gallery of finished kinds of work with one-click starting prompts; workflows that turn one brief into several pieces in one theme; the saved brand kit that steers every draft; and the works library of delivered designs. Each work shows its type, theme and file path, previews HTML in place, exports to PNG or PDF, and can seed a new work in the same visual language. The brand view keeps a name, role-tagged colors, fonts, tone and an optional logo, checks text contrast against WCAG AA while you edit, and refuses to save a kit whose text cannot be read on its ground color. Everything is kept locally under the profile's studio directory."
   },
   "ui": {
     "panel": "Studio",
@@ -11,15 +11,20 @@
     "views": "Studio views",
     "subtitle": "Delivered designs, in one place.",
     "brief": "Brief",
-    "briefPlaceholder": "What should the studio make?",
+    "briefQuestion": "What should the studio make?",
+    "briefExample": "A six-slide deck for the team offsite — warm, plain-spoken, no clip art.",
     "draft": "Draft it",
     "draftNote": "Opens a new conversation with the words written out — review, then send.",
     "quickStarts": "Quick starts",
+    "quickIntro": "Each one opens a prefilled conversation.",
     "quickDeck": "A deck",
     "quickWeb": "A landing page",
     "quickMotion": "A motion loop",
     "quickInfographic": "An infographic",
     "seeTemplates": "See all templates",
+    "sampleTag": "Sample",
+    "wallNoteTitle": "Nine sheets, one library.",
+    "wallNoteBody": "Samples from the studio's style library — not your works.",
     "templates": "Templates",
     "templatesIntro": "Start from a finished kind of work, or a workflow that makes several pieces in one theme.",
     "workflows": "Workflows",

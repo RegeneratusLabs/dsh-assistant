@@ -1027,13 +1027,20 @@ const readyHome = homeFor('a deck for the offsite', () => draftCalls.push(L.free
 const area = findElement(readyHome, (element) => element.type === 'textarea');
 assert.equal(area.props.readOnly, undefined, 'the composer is editable');
 assert.equal(area.props.value, 'a deck for the offsite');
-assert.equal(area.props.placeholder, 'briefPlaceholder');
+// The display type asks the question; the field carries a worked example, so
+// the heading and the placeholder never say the same sentence (the old pin
+// held the question on both).
+assert.equal(area.props.placeholder, 'briefExample', 'the field carries a worked example');
+assert.ok(L.en.briefExample && L.en.briefQuestion, 'both Home strings exist');
+assert.notEqual(L.en.briefExample, L.en.briefQuestion, 'the heading and the field say different things');
+assert.ok(!Object.prototype.hasOwnProperty.call(dictionary, 'briefPlaceholder'), 'the question moved out of the placeholder');
 assert.equal(typeof area.props.onChange, 'function', 'typing updates the page');
 const primary = findElement(readyHome, (element) => element.type === 'button' && element.props.className === 'stu-primary');
 assert.equal(primary.props.disabled, false, 'Draft it is enabled for a non-empty brief');
 assert.equal(primary.props['aria-describedby'], 'stu-draft-note', 'Draft it is described by its note');
 const draftNote = findElement(readyHome, (element) => element.props?.id === 'stu-draft-note');
 assert.equal(draftNote.props.className, 'stu-note', 'the note is a normal-size line, not a caption');
+assert.equal(draftNote.children[0], 'draftNote', 'the promise line is the verbatim draft note');
 primary.props.onClick();
 assert.equal(draftCalls.length, 1, 'Draft it calls the draft action');
 
@@ -1041,13 +1048,186 @@ const emptyHome = homeFor('   ', () => draftCalls.push('called'));
 const emptyPrimary = findElement(emptyHome, (element) => element.type === 'button' && element.props.className === 'stu-primary');
 assert.equal(emptyPrimary.props.disabled, true, 'Draft it is off for an empty brief');
 
+/* Home is the studio's front room: the nine pinned sheets as a wall, the
+   composer standing in it, the honesty note pinned beside the desk, and four
+   specimen-backed quick starts that still open the prefilled conversation. */
+const wallSection = findElement(readyHome, (element) => element.props?.className === 'stu-wall');
+assert.ok(wallSection, 'Home opens on the wall');
+assert.equal(wallSection.props['aria-labelledby'], 'stu-home-question', 'the wall is named by the composer question');
+const question = findElement(readyHome, (element) => element.props?.id === 'stu-home-question');
+assert.equal(question.type, 'h2', 'the question is display type, not a label');
+assert.equal(question.props.className, 'stu-ask');
+assert.equal(question.children[0], 'briefQuestion');
+const desk = findElement(readyHome, (element) => element.props?.className === 'stu-desk');
+assert.ok(desk, 'the composer is the desk card standing in the wall');
+assert.ok(findElement(desk, (element) => element.type === 'textarea'), 'the desk holds the brief field');
+
+const sheets = findElements(wallSection, (element) => element.type === L.WallSheet);
+assert.equal(sheets.length, 9, 'the wall hangs nine sheets');
+assert.deepEqual(
+  [...L.wallSheets].map((sheet) => sheet.place),
+  ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9'],
+  'the wall reads in composition order',
+);
+assert.equal(new Set(L.wallSheets.map((sheet) => sheet.specimen)).size, 9, 'each place is a different sheet');
+for (const sheet of L.wallSheets) {
+  assert.ok(SPECIMEN_FILES.includes(sheet.specimen), `${sheet.place} asks for a pinned sheet`);
+  const rendered = L.WallSheet({ sheet, t: (key) => key });
+  const figure = findElement(rendered, (element) => element.type === 'figure');
+  assert.match(figure.props.className, /^stu-sheet stu-w\d$/, `${sheet.place} carries its place`);
+  const image = findElement(rendered, (element) => element.type === L.Specimen);
+  assert.equal(image.props.loading, 'eager', `${sheet.place} is above the fold and loads eagerly`);
+  assert.equal(image.props.name, sheet.specimen);
+  /* Every sheet renders its tag; the five whose label the fixed wide collage
+     cannot hold carry a class the wide query hides. */
+  const tag = findElement(rendered, (element) => String(element.props?.className ?? '').startsWith('stu-sample'));
+  assert.equal(tag.children[0], 'sampleTag', `${sheet.place} renders the Sample tag`);
+  assert.equal(tag.props['aria-hidden'], 'true', `${sheet.place}'s tag is not read out as a bare word`);
+  assert.equal(
+    tag.props.className,
+    sheet.tag ? 'stu-sample' : 'stu-sample stu-sample-back',
+    `${sheet.place}'s tag is ${sheet.tag ? 'kept' : 'hidden'} in the wide collage`,
+  );
+}
+assert.equal(
+  [...L.wallSheets].filter((sheet) => sheet.tag).map((sheet) => sheet.place).join(','),
+  'w1,w3,w5,w8',
+  'the four front sheets are the ones the wide collage labels',
+);
+const wideQuery = /@media \(min-width: 1181px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+assert.match(
+  wideQuery,
+  /\.stu-sample-back \{ display: none; \}/,
+  'only the fixed wide collage hides the back sheets\' tags',
+);
+assert.equal(
+  (css.match(/\.stu-sample-back \{ display: none; \}/g) ?? []).length,
+  1,
+  'the back-tag rule exists once, inside the wide query',
+);
+
+/* The rest of Home's interaction and type floor, pinned as CSS text: a card
+   says it is clickable, the desk's action stays legible while disabled, the
+   field can grow, the phone-width tail is five sheets, and no hint is set in
+   the below-AA tertiary ink. */
+assert.match(css, /\.stu-qcard:hover \.stu-qtitle, \.stu-qcard:focus-visible \.stu-qtitle \{ text-decoration: underline; \}/, 'a quick-start card underlines its title on hover and keyboard focus');
+assert.match(css, /\.stu-desk \.stu-primary:disabled \{ opacity: \.7; \}/, "the desk's disabled action stays legible");
+assert.match(css, /\.stu-primary:disabled \{ opacity: \.5; cursor: default; \}/, 'the page-wide disabled treatment is unchanged');
+assert.match(css, /\.stu-brief \{[^}]*min-height: 92px;[^}]*resize: vertical;/, 'the brief field still grows with its text');
+assert.ok(!/\.stu-brief \{[^}]*resize: none;/.test(css), 'the brief field is not locked');
+assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*?\.stu-sheets > \.stu-sheet:nth-child\(n\+6\) \{ display: none; \}/, 'a phone-width panel shows the five front sheets');
+assert.match(css, /\.stu-hint \{ margin: 0; font-size: 12\.5px; line-height: 1\.5; color: var\(--dsw-alias-label-secondary, #6b7280\); \}/, 'hints clear the type floor in readable ink');
+assert.ok(!/\.stu-hint \{[^}]*label-tertiary/.test(css), 'no hint sits in the below-AA tertiary ink');
+const sheetImage = L.Specimen({ name: L.wallSheets[0].specimen, t: (key) => key, loading: 'eager' });
+assert.equal(sheetImage.props.loading, 'eager');
+assert.equal(L.Specimen({ name: L.wallSheets[0].specimen, t: (key) => key }).props.loading, 'lazy', 'below-fold sheets wait');
+assert.equal(L.Specimen({ name: '', t: (key) => key }).props['aria-label'], 'specimenFallback', 'a missing sheet still degrades');
+assert.ok(!/fetch\(specimenUrl/.test(client), 'the wall loads its sheets through img src, not a fetch effect');
+
+const wallNote = findElement(wallSection, (element) => element.props?.className === 'stu-wallnote');
+assert.ok(wallNote, 'the honesty note is pinned on the wall');
+assert.equal(wallNote.type, 'aside');
+assert.equal(findElement(wallNote, (element) => element.type === 'b').children[0], 'wallNoteTitle');
+assert.equal(findElement(wallNote, (element) => element.type === 'span').children[0], 'wallNoteBody');
+
 const quickModules = [];
 const chipHome = homeFor('x', () => {}, (module) => quickModules.push(module));
-const chips = findElements(chipHome, (element) => element.type === 'button' && element.props.className === 'stu-chip');
-assert.equal(chips.length, 4, 'the four quick starts are buttons');
-assert.ok(chips.every((chip) => chip.props.disabled === false), 'the chips are enabled when the service exists');
-chips[0].props.onClick();
+const chips = findElements(chipHome, (element) => element.type === L.QuickCard);
+assert.equal(chips.length, 4, 'the four quick starts are specimen-backed cards');
+const chipButtons = chips.map((element) =>
+  L.QuickCard({ item: element.props.item, canDraft: element.props.canDraft, onQuick: element.props.onQuick, t: (key) => key }),
+);
+assert.ok(chipButtons.every((button) => button.type === 'button' && button.props.className === 'stu-qcard'), 'each card is a button');
+assert.ok(chipButtons.every((button) => button.props.disabled === false), 'the chips are enabled when the service exists');
+chipButtons[0].props.onClick();
 assert.deepEqual(quickModules, ['deck'], 'a chip drafts its own module');
+assert.deepEqual(
+  [...L.quickStarts].map((item) => item.module),
+  ['deck', 'web', 'motion', 'infographic'],
+  'the four quick starts keep their order',
+);
+assert.deepEqual(
+  [...L.quickStarts].map((item) => item.specimen),
+  [L.specimens.deck, L.specimens.website, L.specimens.motion, L.specimens.infographic],
+  'each quick start shows its kind of work',
+);
+for (const item of L.quickStarts) {
+  assert.ok(SPECIMEN_FILES.includes(item.specimen), `${item.key} asks for a pinned sheet`);
+  assert.ok(dictionary[item.body], `${item.key} has a one-line description`);
+  const card = L.QuickCard({ item, canDraft: true, onQuick: () => {}, t: (key) => key });
+  const shot = findElement(card, (element) => element.props?.className === 'stu-qshot');
+  const image = findElement(shot, (element) => element.type === L.Specimen);
+  assert.equal(image.props.loading, 'lazy', `${item.key} sits below the fold and waits`);
+  const shotTag = findElement(shot, (element) => element.props?.className === 'stu-sample');
+  assert.equal(shotTag.children[0], 'sampleTag');
+  assert.equal(shotTag.props['aria-hidden'], 'true', `${item.key}'s tag is not read out as a bare word`);
+  assert.equal(findElement(card, (element) => element.props?.className === 'stu-qtitle').children[0], item.key);
+  assert.equal(findElement(card, (element) => element.props?.className === 'stu-qtext').children[0], item.body);
+}
+const offHome = L.QuickCard({ item: L.quickStarts[0], canDraft: false, onQuick: () => {}, t: (key) => key });
+assert.equal(offHome.props.disabled, true, 'a quick start is off without the Workspace service');
+assert.equal(offHome.props.title, 'draftUnavailable', 'and it says why');
+
+/* Recent works is the honest rail: the same data the works list reads, as
+   framed tiles when there are any, and a place waiting to be filled when
+   there are none. */
+const emptyRail = findElement(readyHome, (element) => element.props?.className === 'stu-rail');
+assert.ok(emptyRail, 'the empty library gets a rail');
+assert.equal(findElement(emptyRail, (element) => element.type === 'b').children[0], 'emptyRecent');
+assert.equal(findElement(emptyRail, (element) => element.type === 'span').children[0], 'askInChat');
+assert.ok(findElement(emptyRail, (element) => element.type === 'i'), 'the rail shows the waiting sheets');
+const shelf = L.HomeView({
+  works: [{ id: 'WORK-9', title: 'Harvest poster', module: 'poster', theme: 'Warm', path: '/w/poster.html', thumb: null, createdAt: '2026-11-18T09:00:00Z' }],
+  status: 'ready',
+  error: null,
+  brief: '',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  t: (key) => key,
+});
+const fullRail = findElement(shelf, (element) => String(element.props?.className ?? '').includes('stu-rail-full'));
+assert.ok(fullRail, 'with works the rail becomes the framed shelf');
+assert.equal(findElements(fullRail, (element) => element.type === L.WorkTile).length, 1, 'the delivered work hangs in the rail');
+assert.equal(findElements(shelf, (element) => element.type === 'button' && element.children.includes('seeAll')).length, 1, 'and See all works appears');
+const loadingRail = L.HomeView({
+  works: [],
+  status: 'loading',
+  error: null,
+  brief: '',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  t: (key) => key,
+});
+const loadingLine = findElement(loadingRail, (element) => element.props?.role === 'status');
+assert.equal(loadingLine.props['aria-busy'], true, 'the rail waits with a status');
+assert.equal(loadingLine.children[0], 'loading');
+const errorRail = L.HomeView({
+  works: [],
+  status: 'error',
+  error: 'boom',
+  brief: '',
+  onBrief: () => {},
+  onDraft: () => {},
+  canDraft: true,
+  onQuick: () => {},
+  onRetry: () => {},
+  onOpenWork: () => {},
+  onSeeAll: () => {},
+  t: (key) => key,
+});
+const errorRow = findElement(errorRail, (element) => element.type === L.ErrorRow);
+assert.equal(errorRow.props.message, 'loadFailed', 'a failed read is the alert row, not an empty rail');
+assert.equal(findElement(errorRail, (element) => element.props?.className === 'stu-rail'), null);
 
 /* The detail panel: primary preview, no dead buttons for a video, the same
    make-like treatment as the chips, and errors kept with the actions. */
@@ -2085,7 +2265,7 @@ const seeAllTemplates = findElement(homeWithGallery, (element) => element.type =
 assert.ok(seeAllTemplates, 'Home has a See all templates affordance');
 seeAllTemplates.props.onClick();
 assert.equal(seeTemplates, 1, 'See all templates opens the gallery');
-assert.equal(findElements(homeWithGallery, (element) => element.type === 'button' && element.props?.className === 'stu-chip').length, 4, 'the four quick-start chips stay');
+assert.equal(findElements(homeWithGallery, (element) => element.type === L.QuickCard).length, 4, 'the four quick-start cards stay');
 const failedGallery = L.TemplatesView({
   canDraft: true,
   draftError: { error: 'draftFailed', detail: 'boom' },
@@ -2098,6 +2278,16 @@ assert.ok(galleryError, 'a Try it failure renders under the gallery');
 assert.equal(galleryError.props.message, 'draftFailed');
 assert.equal(galleryError.props.detail, 'boom');
 assert.ok(!/fetch\(specimenUrl/.test(client), 'the gallery loads images through img src, not a fetch effect');
+
+/* Every string the wall adds lives in both dictionaries. The parity check
+   above compares the whole dictionary; this names Home's keys so a
+   half-added line fails with the key in the sentence. */
+for (const key of ['briefQuestion', 'briefExample', 'quickIntro', 'sampleTag', 'wallNoteTitle', 'wallNoteBody']) {
+  assert.ok(Object.prototype.hasOwnProperty.call(dictionary, key), `locale/en.json needs ui.${key}`);
+  assert.equal(L.en[key], dictionary[key], `ui.${key} matches the page dictionary`);
+}
+assert.ok(!cjk.test([L.en.briefQuestion, L.en.briefExample, L.en.wallNoteTitle, L.en.wallNoteBody].join(' ')), 'Home copy is English');
+assert.equal(dictionary.sampleTag, 'Sample', 'a sheet is labelled with a sentence-case word, not a code');
 pass('P4 client: specimen map parity, template + workflow prompts both brand shapes, gallery render, Home affordance, locale');
 
 /* ── the page's effects: a living closure, not a dead one ─────────────────── */
@@ -2408,6 +2598,45 @@ assert.equal(
   'a workflow card sends its own prompt',
 );
 assert.equal(galleryWorkspace.calls[0].options.whenDraftExists, 'replace');
+
+/* Home's four specimen cards reach the same prefilled conversation as Draft
+   it: each sends its own built prompt — brand line included, because the kit
+   is saved — replaces any existing draft and never sends. */
+const homeTab = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === 'button' && element.children.includes('Home'),
+);
+assert.ok(homeTab, 'the page has a Home tab');
+homeTab.props.onClick();
+const liveHome = findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === hookedClient.__logic.HomeView,
+);
+assert.ok(liveHome, 'Home is rendered when its tab is chosen');
+assert.equal(liveHome.props.brandName, 'Harvest Studio', 'the saved kit reaches Home');
+const homeTree = hookedClient.__logic.HomeView({ ...liveHome.props });
+const homeCards = findElements(homeTree, (element) => element.type === hookedClient.__logic.QuickCard);
+assert.equal(homeCards.length, 4, 'Home shows four quick-start cards');
+galleryWorkspace.calls.length = 0;
+for (const element of homeCards) {
+  hookedClient.__logic.QuickCard({ ...element.props }).props.onClick();
+}
+assert.deepEqual(
+  galleryWorkspace.calls.map((call) => call.options.prompt),
+  ['deck', 'web', 'motion', 'infographic'].map((module) =>
+    hookedClient.__logic.quickStart(module, 'Harvest Studio'),
+  ),
+  'each quick start opens its own prefilled conversation, brand line included',
+);
+assert.ok(
+  galleryWorkspace.calls.every((call) => call.options.whenDraftExists === 'replace'),
+  'a quick start replaces the draft and never sends',
+);
+/* Leave the page on the gallery for the no-service case below. */
+findElement(
+  hookedRuntime.tree(),
+  (element) => element.type === 'button' && element.children.includes('Templates'),
+).props.onClick();
 
 /* A failure while the gallery is open is handed to the gallery, not only to
    the page top: the person is looking at the cards when Try it refuses. */
